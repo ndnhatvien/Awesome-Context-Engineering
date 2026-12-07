@@ -173,7 +173,9 @@ test('Vercel API: Group B & Group C context sync and agent tools routes', async 
   for (const route of routes) {
     const { req, res } = createMockReqRes({ method: 'GET', url: route });
     await healthHandler(req, res);
-    assert.equal(res.statusCode, 200, `Expected 200 for route ${route}`);
+    assert.equal(res.statusCode, 501, `Expected explicit not-implemented response for ${route}`);
+    assert.equal(res.json.error, 'NOT_IMPLEMENTED');
+    assert.equal(res.json.route, route);
   }
 });
 
