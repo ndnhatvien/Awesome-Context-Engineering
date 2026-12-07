@@ -1,4 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Request } from 'express';
+import { verifyHeaderAuth } from '../src/mcp/sseAuth.js';
 import '../src/config.js';
 import {
   handleAgentMemory,
@@ -121,6 +123,27 @@ export default async function handler(
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;
     res.end();
+    return;
+  }
+
+  if (req.method !== 'GET' && req.method !== 'POST') {
+    res.statusCode = 405;
+    res.setHeader('Allow', 'GET, POST, OPTIONS');
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ error: 'METHOD_NOT_ALLOWED' }));
+    return;
+  }
+
+  // GET discovery metadata is public; all JSON-RPC operations require identity.
+  if (req.method === 'POST' && !verifyHeaderAuth(req as unknown as Request)) {
+    res.statusCode = 401;
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(JSON.stringify({
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32001, message: 'Unauthorized: valid Bearer token required' },
+    }));
     return;
   }
 
