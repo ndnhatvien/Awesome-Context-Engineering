@@ -5,15 +5,21 @@ import { getRuntimeConfigValue, runWithRequestConfig } from '../../src/cloud/req
 import { getEmbeddingConfig } from '../../src/config.js';
 
 test('request provider overrides remain isolated across concurrent invocations', async () => {
-  const first = applyRequestOverrides({
+  const first = await applyRequestOverrides({
     'x-embeddings-api-key': 'request-one-secret',
     'x-embeddings-base-url': 'https://one.example/v1',
     'x-embeddings-model': 'one-model',
+  }, undefined, {
+    allowedHosts: ['one.example'],
+    lookup: async () => [{ address: '93.184.216.34', family: 4 }],
   });
-  const second = applyRequestOverrides({
+  const second = await applyRequestOverrides({
     'x-embeddings-api-key': 'request-two-secret',
     'x-embeddings-base-url': 'https://two.example/v1',
     'x-embeddings-model': 'two-model',
+  }, undefined, {
+    allowedHosts: ['two.example'],
+    lookup: async () => [{ address: '93.184.216.34', family: 4 }],
   });
 
   const [firstValue, secondValue] = await Promise.all([
@@ -39,8 +45,8 @@ test('request provider overrides remain isolated across concurrent invocations',
   assert.notEqual(process.env.EMBEDDINGS_API_KEY, 'request-two-secret');
 });
 
-test('request provider overrides reject unsafe URL schemes and malformed values', () => {
-  assert.throws(
+test('request provider overrides reject unsafe URL schemes and malformed values', async () => {
+  await assert.rejects(
     () => applyRequestOverrides({ 'x-embeddings-base-url': 'javascript:alert(1)' }),
     /Invalid request URL/,
   );
@@ -48,11 +54,11 @@ test('request provider overrides reject unsafe URL schemes and malformed values'
     () => applyRequestOverrides({ 'x-rerank-api-key': 'bad\nvalue' }),
     /Invalid request configuration/,
   );
-  assert.throws(
+  await assert.rejects(
     () => applyRequestOverrides({ 'x-supabase-url': 'http://127.0.0.1:54321' }),
     /Invalid request URL/,
   );
-  assert.throws(
+  await assert.rejects(
     () => applyRequestOverrides({ 'x-embeddings-base-url': 'http://metadata.google.internal/' }),
     /Invalid request URL/,
   );
