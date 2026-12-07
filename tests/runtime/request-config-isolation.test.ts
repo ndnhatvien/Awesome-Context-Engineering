@@ -45,4 +45,12 @@ test('request provider overrides reject unsafe URL schemes and malformed values'
     () => applyRequestOverrides({ 'x-rerank-api-key': 'bad\nvalue' }),
     /Invalid request configuration/,
   );
+  assert.throws(
+    () => applyRequestOverrides({ 'x-supabase-url': 'http://127.0.0.1:54321' }),
+    /Invalid request URL/,
+  );
+  assert.throws(
+    () => applyRequestOverrides({ 'x-embeddings-base-url': 'http://metadata.google.internal/' }),
+    /Invalid request URL/,
+  );
 });
