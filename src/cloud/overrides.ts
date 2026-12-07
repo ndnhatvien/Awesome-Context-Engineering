@@ -39,10 +39,7 @@ export async function applyRequestOverrides(
     return value || undefined;
   };
 
-  const readUrl = async (
-    header: string,
-    ...payloadKeys: string[]
-  ): Promise<string | undefined> => {
+  const readUrl = async (header: string, ...payloadKeys: string[]): Promise<string | undefined> => {
     const value = readString(header, ...payloadKeys);
     if (!value) return undefined;
     return validateOutboundProviderUrl(value, urlSafetyOptions);
@@ -58,10 +55,7 @@ export async function applyRequestOverrides(
       'EMBEDDINGS_API_KEY',
       readString('x-embeddings-api-key', 'embeddings_api_key', 'embeddings_api_keys'),
     ],
-    [
-      'EMBEDDINGS_BASE_URL',
-      await readUrl('x-embeddings-base-url', 'embeddings_base_url'),
-    ],
+    ['EMBEDDINGS_BASE_URL', await readUrl('x-embeddings-base-url', 'embeddings_base_url')],
     ['EMBEDDINGS_MODEL', readString('x-embeddings-model', 'embeddings_model')],
     ['EMBEDDINGS_DIMENSIONS', readString('x-embeddings-dimensions', 'embeddings_dimensions')],
     ['RERANK_API_KEYS', readString('x-rerank-api-key', 'rerank_api_key', 'rerank_api_keys')],
