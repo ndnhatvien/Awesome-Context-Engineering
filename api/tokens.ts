@@ -100,7 +100,7 @@ export default async function handler(
     return;
   }
 
-  writeSecurityAuditEvent({ surface: 'token_api', action: 'authentication', outcome: 'success', reason: 'token_created', actorId: auth.userId });
+  writeSecurityAuditEvent({ surface: 'token_api', action: 'authentication', outcome: 'success', reason: 'authentication_succeeded', actorId: auth.userId });
   const rate = await checkRateLimit(auth.userId, 'tokens');
   if (!rate.allowed) {
     writeSecurityAuditEvent({
@@ -173,7 +173,7 @@ export default async function handler(
         description: description || undefined,
         expiresInDays,
       });
-      writeSecurityAuditEvent({ surface: 'token_api', action: 'token_create', outcome: 'success', reason: 'token_created', actorId: auth.userId });
+      writeSecurityAuditEvent({ surface: 'token_api', action: 'token_create', outcome: 'success', reason: 'authentication_succeeded', actorId: auth.userId });
       sendJson(res, 201, {
         success: true,
         token: created.token,
