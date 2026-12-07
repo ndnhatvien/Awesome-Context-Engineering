@@ -13,8 +13,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
-import { getDefaultEnvFilePath, getPreferredHomeEnvFilePath } from './utils/paths.js';
 import { getRuntimeConfigValue } from './cloud/requestConfig.js';
+import { getDefaultEnvFilePath, getPreferredHomeEnvFilePath } from './utils/paths.js';
 
 // 环境变量加载
 
@@ -333,9 +333,17 @@ export function getEmbeddingConfig(): EmbeddingConfig {
   }
 
   const dimensions = parseInt(getRuntimeConfigValue('EMBEDDINGS_DIMENSIONS') || '1024', 10);
-  const maxRpm = parseInt(getRuntimeConfigValue('EMBEDDINGS_MAX_RPM') || String(rateDefaults.maxRpm), 10);
-  const maxTpm = parseInt(getRuntimeConfigValue('EMBEDDINGS_MAX_TPM') || String(rateDefaults.maxTpm), 10);
-  const keyMaxConcurrencies = parsePerKeyNumberList(getRuntimeConfigValue('EMBEDDINGS_KEY_MAX_CONCURRENCIES'));
+  const maxRpm = parseInt(
+    getRuntimeConfigValue('EMBEDDINGS_MAX_RPM') || String(rateDefaults.maxRpm),
+    10,
+  );
+  const maxTpm = parseInt(
+    getRuntimeConfigValue('EMBEDDINGS_MAX_TPM') || String(rateDefaults.maxTpm),
+    10,
+  );
+  const keyMaxConcurrencies = parsePerKeyNumberList(
+    getRuntimeConfigValue('EMBEDDINGS_KEY_MAX_CONCURRENCIES'),
+  );
   const keyMaxRpms = parsePerKeyNumberList(getRuntimeConfigValue('EMBEDDINGS_KEY_MAX_RPMS'));
   const keyMaxTpms = parsePerKeyNumberList(getRuntimeConfigValue('EMBEDDINGS_KEY_MAX_TPMS'));
 
