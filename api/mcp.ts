@@ -152,7 +152,7 @@ export default async function handler(
   }
 
   if (req.method === 'POST') {
-    writeSecurityAuditEvent({ surface: 'mcp_api', action: 'authentication', outcome: 'success', reason: 'token_created', actorId: auth!.userId });
+    writeSecurityAuditEvent({ surface: 'mcp_api', action: 'authentication', outcome: 'success', reason: 'authentication_succeeded', actorId: auth!.userId });
     const rate = await checkRateLimit(auth!.userId, 'mcp');
     if (!rate.allowed) {
       writeSecurityAuditEvent({
