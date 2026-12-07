@@ -482,3 +482,22 @@ Built with TypeScript, Tree-sitter, LanceDB, and Model Context Protocol.
 ---
 
 **Created with ❤️ by Awesome Context Engineering team**
+
+### Phase 1 — Audit Ledger Operations & Governance
+
+Apply migrations in order: `20261207_security_audit_ledger.sql`, `20261208_security_audit_idempotency.sql`, then `20261209_security_audit_governance.sql`. The primary ledger is append-only. The default policy retains source records for at least 365 days and expects archival after 90 days; **no automatic deletion is implemented**. Retention-policy changes require a reviewed migration. Archive receipts record only an opaque destination reference; never store credentials or signed URLs there.
+
+Export uses `exportSecurityAuditEvents({ afterSequenceId, throughSequenceId, limit })` with a hard maximum page size of 500. Pin `throughSequenceId` on the first page and reuse it on later pages; advance the cursor only after the destination durably accepts a page. Exports contain security events and chain hashes, so treat them as restricted security data. The export RPC is service-role-only and has no ordinary-user HTTP route.
+
+Signed checkpoints use a separate HMAC key, independent of actor pseudonymization:
+
+```env
+ACE_AUDIT_CHECKPOINT_HMAC_KEY=<random-secret-at-least-32-characters>
+ACE_AUDIT_CHECKPOINT_KEY_ID=checkpoint-key-v1
+```
+
+Call `createAndPersistSecurityAuditCheckpoint()` only after a successful full-chain verification. Export each checkpoint to an independently administered immutable destination; storing the signature only in the same Supabase project does not provide independent tamper resistance. Keep old verification keys available for checkpoints signed by them and rotate by changing the key ID. Never log or commit signing keys.
+
+`monitorSecurityAuditIntegrity(onAlert)` reports invalid-chain and verifier-unavailable conditions using fixed alert types/reasons. A deployment scheduler/monitoring system must invoke it periodically and deliver alerts with its own retry/dead-letter controls; this repository does not claim to provision a scheduler or external alert channel. Direct table access is revoked from application roles including service_role; SECURITY DEFINER RPCs are the only application interface. PostgreSQL triggers prevent row mutation and ledger truncation, but cannot protect against a privileged database owner or infrastructure administrator.
+
+Before production: apply all migrations; set Supabase service-role credentials and the two distinct HMAC secrets; schedule verification/checkpoint export; configure independent encrypted archive storage and backups; test restore and checkpoint verification; alert on persistence/verification failures. Do not enable `ACE_AUDIT_PERSISTENCE_REQUIRED=true` until migrations and service credentials are confirmed in the target environment.
