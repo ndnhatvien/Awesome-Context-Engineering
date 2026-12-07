@@ -53,7 +53,6 @@ test('untrusted fields and credential values are never copied into audit events'
     message: secret,
   } as unknown as Parameters<typeof createSecurityAuditEvent>[0];
 
-  process.env.ACE_AUDIT_ACTOR_HMAC_KEY = 'test-only-audit-hmac-key-with-32-bytes';
   const event = createSecurityAuditEvent(input);
   const serialized = JSON.stringify(event);
   assert.equal(serialized.includes(secret), false);
