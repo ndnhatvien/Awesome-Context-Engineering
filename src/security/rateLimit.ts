@@ -8,8 +8,8 @@ export type RateLimitPolicy = {
 
 export type RateLimitDecision =
   | { allowed: true; remaining: number; resetAt: number }
-  | { allowed: false; retryAfterSeconds: number; resetAt: number }
-  | { allowed: false; unavailable: true };
+  | { allowed: false; retryAfterSeconds: number; resetAt: number; unavailable?: false }
+  | { allowed: false; unavailable: true; retryAfterSeconds?: never; resetAt?: never };
 
 const POLICIES: Record<RateLimitPolicy['name'], RateLimitPolicy> = {
   search: { name: 'search', limit: 30, windowSeconds: 60 },
