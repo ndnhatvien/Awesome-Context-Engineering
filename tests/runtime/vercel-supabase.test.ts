@@ -8,6 +8,7 @@ import healthHandler from '../../api/health.js';
 import mcpHandler from '../../api/mcp.js';
 import searchHandler from '../../api/search.js';
 import tokensHandler from '../../api/tokens.js';
+import { createToken } from '../../src/auth/tokenManager.js';
 import { SupabaseClient } from '../../src/cloud/supabase/supabaseClient.js';
 import { SupabaseVectorStore } from '../../src/cloud/supabase/SupabaseVectorStore.js';
 import { getSupabaseConfig, isSupabaseMode } from '../../src/config.js';
@@ -18,6 +19,7 @@ function createMockReqRes(options: {
   method?: string;
   url?: string;
   body?: unknown;
+  headers?: Record<string, string>;
 }) {
   const req = new EventEmitter() as unknown as IncomingMessage & {
     method: string;
@@ -194,13 +196,18 @@ test('Vercel API: /api/mcp 支持 OPTIONS 与 GET 工具发现', async () => {
 });
 
 test('Vercel API: /api/mcp 处理 JSON-RPC 2.0 tools/list 请求', async () => {
+  const authToken = createToken({ userId: 'mcp-test-user' }).token;
   const rpcPayload = {
     jsonrpc: '2.0',
     id: 42,
     method: 'tools/list',
   };
 
-  const { req, res } = createMockReqRes({ method: 'POST', body: rpcPayload });
+  const { req, res } = createMockReqRes({
+    method: 'POST',
+    body: rpcPayload,
+    headers: { authorization: `Bearer ${authToken}` },
+  });
   await mcpHandler(req, res);
 
   assert.equal(res.statusCode, 200);
@@ -215,13 +222,20 @@ test('Vercel API: /api/search 参数校验与 405/400 保护', async () => {
   await searchHandler(getReq, getRes);
   assert.equal(getRes.statusCode, 405);
 
-  // Reject missing query
-  const { req: postReq, res: postRes } = createMockReqRes({ method: 'POST', body: {} });
+  // Authenticated requests still validate the required query.
+  const authToken = createToken({ userId: 'search-test-user' }).token;
+  const { req: postReq, res: postRes } = createMockReqRes({
+    method: 'POST',
+    body: {},
+    headers: { authorization: `Bearer ${authToken}` },
+  });
   await searchHandler(postReq, postRes);
   assert.equal(postRes.statusCode, 400);
 });
 
 test('Vercel API: /api/tokens 支持 OPTIONS, POST 创建, GET 列表与 DELETE 吊销', async () => {
+  const authToken = createToken({ userId: 'vercel-dev' }).token;
+  const authorization = { authorization: `Bearer ${authToken}` };
   // 1. OPTIONS CORS
   const { req: optReq, res: optRes } = createMockReqRes({ method: 'OPTIONS' });
   await tokensHandler(optReq, optRes);
@@ -232,6 +246,7 @@ test('Vercel API: /api/tokens 支持 OPTIONS, POST 创建, GET 列表与 DELETE 
   const { req: createReq, res: createRes } = createMockReqRes({
     method: 'POST',
     url: '/api/tokens',
+    headers: authorization,
     body: {
       userId: 'vercel-dev',
       description: 'Vercel Deployment Key',
@@ -251,6 +266,7 @@ test('Vercel API: /api/tokens 支持 OPTIONS, POST 创建, GET 列表与 DELETE 
   const { req: listReq, res: listRes } = createMockReqRes({
     method: 'GET',
     url: '/api/tokens?userId=vercel-dev',
+    headers: authorization,
   });
   await tokensHandler(listReq, listRes);
   assert.equal(listRes.statusCode, 200);
@@ -261,6 +277,7 @@ test('Vercel API: /api/tokens 支持 OPTIONS, POST 创建, GET 列表与 DELETE 
   const { req: delReq, res: delRes } = createMockReqRes({
     method: 'DELETE',
     url: `/api/tokens?id=${createdId}`,
+    headers: authorization,
   });
   await tokensHandler(delReq, delRes);
   assert.equal(delRes.statusCode, 200);
