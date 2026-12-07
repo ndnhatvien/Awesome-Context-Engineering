@@ -2,7 +2,7 @@
 // 配置必须最先加载（包含环境变量初始化）
 import './config.js';
 
-import { promises as fs } from 'node:fs';
+import fsSync, { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cac from 'cac';
@@ -10,15 +10,18 @@ import { formatIndexSummary } from './cli/indexSummary.js';
 import { DEFAULT_ENV_TEMPLATE } from './config.js';
 import { generateProjectId, initDb } from './db/index.js';
 import { SavingsLedger } from './ledger/index.js';
-import { type MemoryCategory, MemoryService, setupClaudeCodeHooks } from './memory/index.js';
-import { setupAgentPlugin } from './plugin/index.js';
-import { type ScanStats, scan } from './scanner/index.js';
 import {
-  inspectChunkIndexConsistency,
-  repairChunkIndexConsistency,
-} from './search/chunkIndexConsistency.js';
+  benchmarkLifecycleHooks,
+  capturePreCompactSnapshot,
+  type MemoryCategory,
+  MemoryService,
+  type PreCompactHookPayload,
+  setupClaudeCodeHooks,
+} from './memory/index.js';
+import { setupAgentPlugin } from './plugin/index.js';
+import type { ScanStats } from './scanner/index.js';
 import { logger } from './utils/logger.js';
-import { getConfigBaseDir } from './utils/paths.js';
+import { getConfigBaseDir, getProjectDbPath } from './utils/paths.js';
 
 // 读取 package.json 获取版本号
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -124,6 +127,7 @@ cli
 
     try {
       const { withLock } = await import('./utils/lock.js');
+      const { scan } = await import('./scanner/index.js');
 
       // 进度日志节流：只在 30%、60%、90% 时输出（100% 由扫描完成日志代替）
       let lastLoggedPercent = 0;
@@ -391,6 +395,9 @@ cli
     logger.info(`项目 ID: ${projectId}`);
 
     try {
+      const { inspectChunkIndexConsistency, repairChunkIndexConsistency } = await import(
+        './search/chunkIndexConsistency.js'
+      );
       const report = await inspectChunkIndexConsistency(projectId);
 
       logger.info(
@@ -797,7 +804,7 @@ cli
 cli
   .command(
     'memory [action] [targetPath]',
-    'Agent 四层记忆与上下文引擎 (list | add | compile | setup-hooks)',
+    'Agent 四层记忆与上下文引擎 (list | add | compile | setup-hooks | capture-compact | benchmark-hooks)',
   )
   .option('--task <task>', '当前任务目标，用于编译 working context')
   .option('--category <category>', '记忆类别 (failure | strategy | constraint | decision)')
@@ -806,6 +813,8 @@ cli
   .option('--files <files>', '关联文件路径（逗号分隔）')
   .option('--tags <tags>', '标签（逗号分隔）')
   .option('--max-chars <chars>', '上下文最大字符预算', { default: 6000 })
+  .option('--pre-compact', 'setup-hooks 时同时启用 PreCompact 压缩前快照钩子')
+  .option('--iterations <n>', 'benchmark-hooks 采样次数', { default: 5 })
   .option('--json', 'JSON 格式输出')
   .action(
     async (
@@ -819,6 +828,8 @@ cli
         files?: string;
         tags?: string;
         maxChars?: number;
+        preCompact?: boolean;
+        iterations?: number;
         json?: boolean;
       } = {},
     ) => {
@@ -827,17 +838,91 @@ cli
         const projectId = generateProjectId(repoPath);
 
         if (action === 'setup-hooks') {
-          const res = setupClaudeCodeHooks(repoPath);
+          const res = setupClaudeCodeHooks(repoPath, {
+            includePreCompact: Boolean(options.preCompact),
+            maxChars: options.maxChars ? Number(options.maxChars) : 4000,
+          });
           if (options.json) {
             process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
           } else {
-            console.log('\n✅ Claude Code native hooks 已配置完成:');
+            console.log(
+              `\n✅ Claude Code native hooks 已配置完成 [${res.enabledHooks.join(', ')}]:`,
+            );
             for (const f of res.createdFiles) {
               console.log(`  - ${f}`);
             }
             console.log(
-              '\n提示: 在 Claude Code 中执行 `/hooks` 批准 SessionStart hook 即可自动注入记忆上下文。\n',
+              '\n提示: 在 Claude Code 中执行 `/hooks` 批准钩子即可自动注入上下文，也可运行 `ace memory benchmark-hooks` 测量延迟与 Token。\n',
             );
+          }
+          return;
+        }
+
+        if (action === 'capture-compact') {
+          let payload: PreCompactHookPayload = {};
+          if (!process.stdin.isTTY) {
+            try {
+              const chunks: Buffer[] = [];
+              for await (const chunk of process.stdin) {
+                chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer));
+              }
+              const rawStdin = Buffer.concat(chunks).toString('utf-8').trim();
+              if (rawStdin) {
+                payload = JSON.parse(rawStdin) as PreCompactHookPayload;
+              }
+            } catch {
+              payload = {};
+            }
+          }
+          const captured = capturePreCompactSnapshot(repoPath, payload, {
+            maxChars: options.maxChars ? Number(options.maxChars) : 600,
+          });
+          if (options.json) {
+            process.stdout.write(`${JSON.stringify(captured)}\n`);
+          } else if (captured.saved) {
+            console.log(
+              `✅ 已保存 Pre-Compact 滚动快照 (${captured.snapshotChars} chars, ~${captured.snapshotTokens} tokens)`,
+            );
+          } else {
+            console.log('ℹ️ 当前无待保存的工作区变更或摘要');
+          }
+          return;
+        }
+
+        if (action === 'benchmark-hooks') {
+          const report = benchmarkLifecycleHooks(repoPath, {
+            iterations: options.iterations ? Number(options.iterations) : 5,
+          });
+          if (options.json) {
+            process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+          } else {
+            console.log(`\n━━━━ Lifecycle Hooks Benchmark (${report.platform}) ━━━━\n`);
+            if (report.results.length === 0) {
+              console.log('尚未安装钩子，请先运行 `ace memory setup-hooks .`');
+            } else {
+              for (const item of report.results) {
+                console.log(
+                  `• ${item.hook}: p50=${item.latency.p50Ms}ms, p95=${item.latency.p95Ms}ms, mean=${item.latency.meanMs}ms | injected=${item.injectedTokens} tokens (${item.injectedChars} chars) | validJson=${item.validJsonOutput}`,
+                );
+              }
+            }
+            console.log('');
+          }
+          return;
+        }
+
+        // 快速路径：项目尚未建库时 compile 直接返回零 Token 空结果，避免无谓创建 FTS 表与日志污染 stdout
+        if (action === 'compile' && !fsSync.existsSync(getProjectDbPath(projectId))) {
+          const emptyCompiled = {
+            markdown: '',
+            itemCount: 0,
+            estimatedTokens: 0,
+            truncated: false,
+          };
+          if (options.json) {
+            process.stdout.write(`${JSON.stringify(emptyCompiled)}\n`);
+          } else {
+            console.log('');
           }
           return;
         }
@@ -870,6 +955,21 @@ cli
               );
             }
           } else if (action === 'compile') {
+            const existingCount = memoryService.listMemories(undefined, 1).length;
+            if (existingCount === 0 && !options.task) {
+              const emptyCompiled = {
+                markdown: '',
+                itemCount: 0,
+                estimatedTokens: 0,
+                truncated: false,
+              };
+              if (options.json) {
+                process.stdout.write(`${JSON.stringify(emptyCompiled)}\n`);
+              } else {
+                console.log('');
+              }
+              return;
+            }
             const targetFiles = options.files ? options.files.split(',').map((f) => f.trim()) : [];
             const compiled = memoryService.compileWorkingContext({
               task: options.task,

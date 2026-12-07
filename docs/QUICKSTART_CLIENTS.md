@@ -276,3 +276,20 @@ Windows:
    - **`401 Unauthorized` trên Cloud/HTTP**: Kiểm tra header `Authorization: Bearer ace_...` (endpoint `/api/mcp` và `/mcp` từ chối token truyền qua query string `?token=`).
    - **`spawn ace ENOENT` trên Windows**: Đổi sang `"command": "cmd", "args": ["/c", "ace", "mcp"]` bằng lệnh `ace mcp-config <client> --platform win32 --write`.
    - **Thiếu kết quả mới sửa**: Chạy `ace doctor . --repair` hoặc `ace index .` để đồng bộ FTS5 và LanceDB.
+
+---
+
+## Phần 4 — Tự động đưa Context vào phiên làm việc (Lifecycle Hooks cho Claude Code)
+
+ACE hỗ trợ cài đặt hook vòng đời phiên chạy trực tiếp qua `node` (không qua `npx`, tương thích Windows / macOS / Linux):
+
+```bash
+# 1. Cài hook SessionStart mặc định (tự bơm Working Context khi mở phiên; 0 token nếu chưa có memory)
+ace memory setup-hooks .
+
+# 2. (Tùy chọn / Opt-in) Bật thêm PreCompact để lưu rolling snapshot (git dirty files + mục tiêu gần nhất, đã scrub secret) trước khi /compact
+ace memory setup-hooks . --pre-compact
+
+# 3. Đo thực tế độ trễ (p50/p95 ms) và lượng token bơm vào phiên trước khi bật rộng rãi
+ace memory benchmark-hooks . --iterations 5
+```

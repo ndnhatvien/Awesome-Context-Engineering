@@ -48,6 +48,10 @@ export const agentMemorySchema = z.object({
     .number()
     .optional()
     .describe('Max character budget for compiled context (default 6000)'),
+  include_pre_compact: z
+    .boolean()
+    .optional()
+    .describe('Opt-in to install PreCompact snapshot hook alongside SessionStart'),
 });
 
 export type AgentMemoryInput = z.infer<typeof agentMemorySchema>;
@@ -66,6 +70,7 @@ export async function handleAgentMemory(
     query,
     task,
     max_chars,
+    include_pre_compact,
   } = args;
 
   const normalizedRepoPath = normalizeRepoPath(repo_path);
@@ -185,12 +190,15 @@ export async function handleAgentMemory(
       }
 
       case 'setup_hooks': {
-        const result = setupClaudeCodeHooks(normalizedRepoPath);
+        const result = setupClaudeCodeHooks(normalizedRepoPath, {
+          includePreCompact: include_pre_compact,
+          ...(max_chars ? { maxChars: max_chars } : {}),
+        });
         return {
           content: [
             {
               type: 'text',
-              text: `✅ Claude Code native hooks configured successfully!\n\nCreated/Updated files:\n${result.createdFiles.map((f) => `- \`${f}\``).join('\n')}\n\nNow run \`/hooks\` inside Claude Code to approve the SessionStart hook.`,
+              text: `✅ Claude Code native hooks configured successfully! (${result.enabledHooks.join(', ')})\n\nCreated/Updated files:\n${result.createdFiles.map((f) => `- \`${f}\``).join('\n')}\n\nNow run \`/hooks\` inside Claude Code to approve the configured hooks.`,
             },
           ],
         };

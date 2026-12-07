@@ -152,6 +152,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
         query: { type: 'string' },
         task: { type: 'string' },
         max_chars: { type: 'number' },
+        include_pre_compact: { type: 'boolean' },
       },
       required: ['repo_path', 'action'],
     },
