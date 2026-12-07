@@ -92,3 +92,26 @@ test('audit sink receives the event and sink failures do not affect request hand
     ),
   );
 });
+
+test('actor pseudonymization is disabled when the checkpoint signing key is reused', () => {
+  const oldActor = process.env.ACE_AUDIT_ACTOR_HMAC_KEY;
+  const oldCheckpoint = process.env.ACE_AUDIT_CHECKPOINT_HMAC_KEY;
+  const shared = 'same-key-material-with-at-least-32-characters';
+  process.env.ACE_AUDIT_ACTOR_HMAC_KEY = shared;
+  process.env.ACE_AUDIT_CHECKPOINT_HMAC_KEY = shared;
+  try {
+    const event = createSecurityAuditEvent({
+      surface: 'token_api',
+      action: 'authentication',
+      outcome: 'success',
+      reason: 'authentication_succeeded',
+      actorId: 'user-123',
+    });
+    assert.equal(event.actorRef, undefined);
+  } finally {
+    if (oldActor === undefined) delete process.env.ACE_AUDIT_ACTOR_HMAC_KEY;
+    else process.env.ACE_AUDIT_ACTOR_HMAC_KEY = oldActor;
+    if (oldCheckpoint === undefined) delete process.env.ACE_AUDIT_CHECKPOINT_HMAC_KEY;
+    else process.env.ACE_AUDIT_CHECKPOINT_HMAC_KEY = oldCheckpoint;
+  }
+});

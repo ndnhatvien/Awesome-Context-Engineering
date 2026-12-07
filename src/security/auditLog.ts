@@ -46,7 +46,9 @@ export type SecurityAuditSink = (event: SecurityAuditEvent) => void | Promise<vo
 
 function opaqueActorReference(actorId: string): string | undefined {
   const key = process.env.ACE_AUDIT_ACTOR_HMAC_KEY;
-  if (!key || key.length < 32) return undefined;
+  if (!key || key.length < 32 || key === process.env.ACE_AUDIT_CHECKPOINT_HMAC_KEY) {
+    return undefined;
+  }
   return createHmac('sha256', key).update(actorId).digest('hex');
 }
 

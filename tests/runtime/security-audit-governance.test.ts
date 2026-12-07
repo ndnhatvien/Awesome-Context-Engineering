@@ -1,19 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-import { setPinnedFetchTransportForTests } from '../../src/security/pinnedFetch.js';
-
-setPinnedFetchTransportForTests((input, init) => globalThis.fetch(input, init));
   signSecurityAuditCheckpoint,
   verifySecurityAuditCheckpoint,
   exportSecurityAuditEvents,
   monitorSecurityAuditIntegrity,
 } from '../../src/security/auditGovernance.js';
+import { setPinnedFetchTransportForTests } from '../../src/security/pinnedFetch.js';
+
+setPinnedFetchTransportForTests((input, init) => globalThis.fetch(input, init));
 
 test('checkpoint signatures are stable, verifiable, and tamper evident', () => {
   const old = {
     key: process.env.ACE_AUDIT_CHECKPOINT_HMAC_KEY,
     id: process.env.ACE_AUDIT_CHECKPOINT_KEY_ID,
+    actor: process.env.ACE_AUDIT_ACTOR_HMAC_KEY,
   };
   process.env.ACE_AUDIT_CHECKPOINT_HMAC_KEY = 'test-checkpoint-key-with-more-than-32-characters';
   process.env.ACE_AUDIT_CHECKPOINT_KEY_ID = 'test-key-v1';
@@ -30,6 +31,8 @@ test('checkpoint signatures are stable, verifiable, and tamper evident', () => {
     else process.env.ACE_AUDIT_CHECKPOINT_HMAC_KEY = old.key;
     if (old.id === undefined) delete process.env.ACE_AUDIT_CHECKPOINT_KEY_ID;
     else process.env.ACE_AUDIT_CHECKPOINT_KEY_ID = old.id;
+    if (old.actor === undefined) delete process.env.ACE_AUDIT_ACTOR_HMAC_KEY;
+    else process.env.ACE_AUDIT_ACTOR_HMAC_KEY = old.actor;
   }
 });
 
@@ -61,5 +64,33 @@ test('integrity monitor reports unavailable verifier without leaking details', a
     if (old.key === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
     else process.env.SUPABASE_SERVICE_ROLE_KEY = old.key;
     globalThis.fetch = old.fetch;
+  }
+});
+
+test('checkpoint signing rejects reuse of the actor pseudonymization key', () => {
+  const old = {
+    checkpoint: process.env.ACE_AUDIT_CHECKPOINT_HMAC_KEY,
+    actor: process.env.ACE_AUDIT_ACTOR_HMAC_KEY,
+    id: process.env.ACE_AUDIT_CHECKPOINT_KEY_ID,
+  };
+  const shared = 'shared-audit-key-material-with-32-characters';
+  process.env.ACE_AUDIT_CHECKPOINT_HMAC_KEY = shared;
+  process.env.ACE_AUDIT_ACTOR_HMAC_KEY = shared;
+  process.env.ACE_AUDIT_CHECKPOINT_KEY_ID = 'shared-key-test';
+  try {
+    assert.throws(
+      () => signSecurityAuditCheckpoint({
+        throughSequenceId: 1,
+        chainHash: 'b'.repeat(64),
+      }),
+      /must be distinct/,
+    );
+  } finally {
+    if (old.checkpoint === undefined) delete process.env.ACE_AUDIT_CHECKPOINT_HMAC_KEY;
+    else process.env.ACE_AUDIT_CHECKPOINT_HMAC_KEY = old.checkpoint;
+    if (old.actor === undefined) delete process.env.ACE_AUDIT_ACTOR_HMAC_KEY;
+    else process.env.ACE_AUDIT_ACTOR_HMAC_KEY = old.actor;
+    if (old.id === undefined) delete process.env.ACE_AUDIT_CHECKPOINT_KEY_ID;
+    else process.env.ACE_AUDIT_CHECKPOINT_KEY_ID = old.id;
   }
 });

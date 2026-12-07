@@ -120,6 +120,9 @@ export function signSecurityAuditCheckpoint(
 ): SecurityAuditCheckpoint {
   const secret = process.env.ACE_AUDIT_CHECKPOINT_HMAC_KEY;
   const keyId = process.env.ACE_AUDIT_CHECKPOINT_KEY_ID;
+  if (secret && secret === process.env.ACE_AUDIT_ACTOR_HMAC_KEY) {
+    throw new Error('Audit actor and checkpoint HMAC keys must be distinct');
+  }
   if (!secret || secret.length < 32 || !keyId || !/^[A-Za-z0-9._-]{1,64}$/.test(keyId)) {
     throw new Error('Audit checkpoint signing key and key ID are required');
   }
@@ -147,7 +150,12 @@ export function verifySecurityAuditCheckpoint(
   checkpoint: SecurityAuditCheckpoint,
   secret = process.env.ACE_AUDIT_CHECKPOINT_HMAC_KEY,
 ): boolean {
-  if (!secret || secret.length < 32 || !/^[a-f0-9]{64}$/.test(checkpoint.signature)) return false;
+  if (
+    !secret ||
+    secret.length < 32 ||
+    secret === process.env.ACE_AUDIT_ACTOR_HMAC_KEY ||
+    !/^[a-f0-9]{64}$/.test(checkpoint.signature)
+  ) return false;
   const { signature, ...unsigned } = checkpoint;
   const expected = createHmac('sha256', secret).update(checkpointSigningPayload(unsigned)).digest();
   const supplied = Buffer.from(signature, 'hex');
