@@ -45,7 +45,7 @@ function getAuthenticatedUser(
 
   // Deliberately require the Authorization header; query-string tokens leak through
   // browser history, reverse-proxy logs, and analytics.
-  return verifyRequestAuth(req as Request);
+  return verifyRequestAuth(req as unknown as Request);
 }
 
 async function parseBody(
