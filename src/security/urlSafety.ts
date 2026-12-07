@@ -51,8 +51,8 @@ const DEFAULT_ALLOWED_HOSTS = [
   'api-inference.huggingface.co',
   'generativelanguage.googleapis.com',
   'aiplatform.googleapis.com',
-  'supabase.co',
-  'openai.azure.com',
+  '*.supabase.co',
+  '*.openai.azure.com',
 ];
 
 export type UrlSafetyOptions = {
