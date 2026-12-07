@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { logger } from '../utils/logger.js';
 
 export type SecurityAuditSurface = 'search_api' | 'mcp_api' | 'token_api';
@@ -45,8 +45,10 @@ export interface SecurityAuditEvent {
 
 export type SecurityAuditSink = (event: SecurityAuditEvent) => void;
 
-function opaqueActorReference(actorId: string): string {
-  return createHash('sha256').update(actorId).digest('hex');
+function opaqueActorReference(actorId: string): string | undefined {
+  const key = process.env.ACE_AUDIT_ACTOR_HMAC_KEY;
+  if (!key || key.length < 32) return undefined;
+  return createHmac('sha256', key).update(actorId).digest('hex');
 }
 
 export function createSecurityAuditEvent(
@@ -62,7 +64,10 @@ export function createSecurityAuditEvent(
     outcome: input.outcome,
     reason: input.reason,
   };
-  if (input.actorId) event.actorRef = opaqueActorReference(input.actorId);
+  if (input.actorId) {
+    const actorRef = opaqueActorReference(input.actorId);
+    if (actorRef) event.actorRef = actorRef;
+  }
   return event;
 }
 
