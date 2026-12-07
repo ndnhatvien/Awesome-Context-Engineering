@@ -37,7 +37,8 @@ function getAuthenticatedUser(
 async function parseBody(
   req: IncomingMessage & { body?: unknown },
 ): Promise<CreateTokenBody> {
-  return await parseBoundedJsonBody(req, MAX_BODY_BYTES) as CreateTokenBody;
+  const body = await parseBoundedJsonBody(req, MAX_BODY_BYTES);
+  return body as CreateTokenBody;
 }
 
 export default async function handler(

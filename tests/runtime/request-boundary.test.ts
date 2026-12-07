@@ -69,12 +69,10 @@ test('bounded JSON parser rejects invalid content-length', async () => {
 });
 
 test('custom body limits apply equally to framework-preparsed JSON objects', async () => {
-  const req = createMockRequest({
-    method: 'POST',
-    body: { description: 'x'.repeat(16 * 1024) },
-  });
+  const req = new MockRequest();
+  req.body = { description: 'x'.repeat(16 * 1024) };
   await assert.rejects(
-    () => parseBoundedJsonBody(req, 16 * 1024),
+    () => parseBoundedJsonBody(req as never, 16 * 1024),
     (error: unknown) => error instanceof RequestBodyError &&
       error.code === 'PAYLOAD_TOO_LARGE',
   );
