@@ -50,6 +50,7 @@ export class SupabaseClient {
         headers: this.getHeaders(),
         body: JSON.stringify(params),
         signal: controller.signal,
+        redirect: 'error',
       });
 
       if (!response.ok) {
@@ -88,6 +89,7 @@ export class SupabaseClient {
         headers: this.getHeaders({ Prefer: prefer }),
         body: JSON.stringify(rows),
         signal: controller.signal,
+        redirect: 'error',
       });
 
       if (!response.ok) {
@@ -118,6 +120,7 @@ export class SupabaseClient {
         method: 'GET',
         headers: this.getHeaders(),
         signal: controller.signal,
+        redirect: 'error',
       });
 
       if (!response.ok) {
@@ -148,6 +151,7 @@ export class SupabaseClient {
         method: 'DELETE',
         headers: this.getHeaders(),
         signal: controller.signal,
+        redirect: 'error',
       });
 
       if (!response.ok) {
@@ -179,6 +183,7 @@ export class SupabaseClient {
         method: 'HEAD',
         headers: this.getHeaders({ Prefer: 'count=exact' }),
         signal: controller.signal,
+        redirect: 'error',
       });
 
       const contentRange = response.headers.get('content-range');

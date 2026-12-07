@@ -146,6 +146,7 @@ export class RerankerClient {
             Authorization: `Bearer ${apiKey}`,
           },
           body: JSON.stringify(requestBody),
+          redirect: 'error',
         });
 
         const data = (await response.json()) as RerankResponse & RerankErrorResponse;

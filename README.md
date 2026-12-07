@@ -508,3 +508,10 @@ Before production: apply all migrations; set Supabase service-role credentials a
 The serverless Search and MCP POST handlers parse request bodies through a shared bounded JSON parser. The maximum decoded JSON body is 1 MiB for both streamed and framework-preparsed bodies. The parser rejects oversized `Content-Length` before buffering, enforces the same byte ceiling while streaming (including chunked requests), rejects malformed JSON and non-object roots, and returns stable 413/400 errors without echoing request content. MCP additionally validates the JSON-RPC 2.0 envelope before dispatch. The token endpoint retains its stricter 16 KiB body limit.
 
 The limit is an application-level guard; configure the hosting platform's request/body limits as an additional outer boundary. Do not raise this ceiling without reviewing memory pressure and tool argument limits. This phase currently hardens Search/MCP request parsing; it does not yet solve DNS rebinding in outbound provider connections or replace platform-level egress controls.
+
+
+### SSRF Egress Status — Redirect Protection
+
+Provider-facing Embedding and Reranker requests, plus the Supabase REST client, now use `redirect: 'error'`. This prevents an allowlisted HTTPS provider from redirecting a request to an unvalidated destination. Regression assertions cover the provider clients.
+
+**DNS rebinding is not yet fully mitigated at the transport layer.** `validateOutboundProviderUrl()` resolves and checks the hostname before request configuration is accepted, but the native Fetch transport performs its own connection-time resolution. A DNS answer can therefore change between validation and connection. Until a DNS-pinned HTTPS transport is implemented and verified, production deployments must enforce outbound egress controls at the network/runtime layer: permit only required provider destinations and deny loopback, private, link-local, metadata-service, multicast, and reserved IPv4/IPv6 ranges. Do not treat hostname validation alone as a complete SSRF boundary.

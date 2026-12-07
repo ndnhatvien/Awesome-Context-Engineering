@@ -83,6 +83,7 @@ test('连续请求应轮询使用不同 key', { concurrency: false }, async () =
   const usedAuthHeaders: string[] = [];
 
   globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    assert.equal(init?.redirect, 'error', 'provider requests must reject redirects');
     const headers = new Headers(init?.headers);
     usedAuthHeaders.push(headers.get('Authorization') || '');
     return makeSuccessResponse();
@@ -105,6 +106,7 @@ test('首次失败后重试应切换 key 并成功', { concurrency: false }, asy
   let callCount = 0;
 
   globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    assert.equal(init?.redirect, 'error', 'provider requests must reject redirects');
     const headers = new Headers(init?.headers);
     usedAuthHeaders.push(headers.get('Authorization') || '');
     callCount++;
@@ -132,6 +134,7 @@ test('单 key 配置应回退为固定 key 并保持可用', { concurrency: fals
   const usedAuthHeaders: string[] = [];
 
   globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    assert.equal(init?.redirect, 'error', 'provider requests must reject redirects');
     const headers = new Headers(init?.headers);
     usedAuthHeaders.push(headers.get('Authorization') || '');
     return makeSuccessResponse();

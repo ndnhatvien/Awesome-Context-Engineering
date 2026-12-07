@@ -1022,6 +1022,7 @@ export class EmbeddingClient {
       },
       body: JSON.stringify(requestBody),
       signal,
+      redirect: 'error',
     });
 
     const data = (await response.json()) as EmbeddingResponse & EmbeddingErrorResponse;

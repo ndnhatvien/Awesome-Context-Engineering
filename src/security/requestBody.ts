@@ -16,10 +16,14 @@ export class RequestBodyError extends Error {
 }
 
 function validateObject(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value) ||
-      Buffer.isBuffer(value) ||
-      (Object.getPrototypeOf(value) !== Object.prototype &&
-       Object.getPrototypeOf(value) !== null)) {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    Buffer.isBuffer(value) ||
+    (Object.getPrototypeOf(value) !== Object.prototype &&
+      Object.getPrototypeOf(value) !== null)
+  ) {
     throw new RequestBodyError('INVALID_BODY');
   }
   let serialized: string | undefined;
