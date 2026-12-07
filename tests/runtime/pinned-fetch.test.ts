@@ -26,6 +26,16 @@ test('pinned resolution performs one DNS lookup and retains the validated addres
   });
 
   assert.deepEqual(resolved, { address: '93.184.216.34', family: 4 });
+
+  const allAddresses = await new Promise<Array<{ address: string; family: number }>>(
+    (resolve, reject) => {
+      lookup(pinned.hostname, { all: true }, (error, addresses) => {
+        if (error) reject(error);
+        else resolve(addresses as Array<{ address: string; family: number }>);
+      });
+    },
+  );
+  assert.deepEqual(allAddresses, [{ address: '93.184.216.34', family: 4 }]);
 });
 
 test('pinned lookup refuses a hostname other than the validated TLS host', async () => {

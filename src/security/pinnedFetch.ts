@@ -34,6 +34,8 @@ export async function resolvePinnedProviderAddress(
   const address = validated.addresses[0];
   if (!address) throw new Error('Outbound DNS resolution returned no addresses');
 
+  // Normalize a legal trailing-dot hostname so the Agent lookup and TLS SNI agree.
+  parsed.hostname = validated.hostname;
   return { url: parsed, hostname: validated.hostname, address };
 }
 
