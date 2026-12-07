@@ -63,7 +63,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  const pathname = new URL(req.url || '/', 'http://localhost').pathname.replace(/\\/+$/, '') || '/';
+  let pathname = new URL(req.url || '/', 'http://localhost').pathname;
+  while (pathname.length > 1 && pathname.endsWith('/')) {
+    pathname = pathname.slice(0, -1);
+  }
 
   // Do not report simulated sync, memory, or agent operations as successful.
   if (NOT_IMPLEMENTED_ROUTES.has(pathname)) {
