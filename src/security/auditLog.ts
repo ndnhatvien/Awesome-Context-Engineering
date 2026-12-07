@@ -8,10 +8,17 @@ export type SecurityAuditAction =
   | 'token_create' | 'token_list' | 'token_revoke' | 'request_validation';
 export type SecurityAuditOutcome = 'success' | 'denied' | 'throttled' | 'unavailable' | 'failure';
 export type SecurityAuditReason =
-  | 'missing_or_invalid_credential' | 'authentication_succeeded'
-  | 'identity_mismatch' | 'rate_limit_exceeded' | 'rate_limiter_unavailable'
-  | 'invalid_provider_url' | 'token_created' | 'token_listed' | 'token_revoked'
-  | 'token_not_found_or_not_owned' | 'internal_error';
+  | 'missing_or_invalid_credential'
+  | 'authentication_succeeded'
+  | 'identity_mismatch'
+  | 'rate_limit_exceeded'
+  | 'rate_limiter_unavailable'
+  | 'invalid_provider_url'
+  | 'token_created'
+  | 'token_listed'
+  | 'token_revoked'
+  | 'token_not_found_or_not_owned'
+  | 'internal_error';
 
 export interface SecurityAuditInput {
   surface: SecurityAuditSurface;
@@ -69,7 +76,10 @@ export async function writeSecurityAuditEvent(
     logger.info({ securityAudit: event }, 'security_audit');
     const persisted = await persistSecurityAuditEvent(event);
     if (!persisted && process.env.NODE_ENV === 'production') {
-      logger.warn({ securityAuditPersistence: 'not_configured' }, 'security_audit_persistence_unavailable');
+      logger.warn(
+          { securityAuditPersistence: 'not_configured' },
+          'security_audit_persistence_unavailable',
+        );
     }
   },
 ): Promise<void> {

@@ -50,7 +50,7 @@ export default async function handler(
 
   const auth = verifyHeaderAuth(req as unknown as Request);
   if (!auth) {
-    await writeSecurityAuditEvent({ surface: 'search_api', action: 'authentication', outcome: 'denied', reason: 'missing_or_invalid_credential' });
+    writeSecurityAuditEvent({ surface: 'search_api', action: 'authentication', outcome: 'denied', reason: 'missing_or_invalid_credential' });
     res.statusCode = 401;
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Cache-Control', 'no-store');
@@ -60,7 +60,7 @@ export default async function handler(
 
   const rate = await checkRateLimit(auth!.userId, 'search');
   if (!rate.allowed) {
-    await writeSecurityAuditEvent({
+    writeSecurityAuditEvent({
       surface: 'search_api',
       action: 'rate_limit',
       outcome: rate.unavailable ? 'unavailable' : 'throttled',
@@ -92,7 +92,7 @@ export default async function handler(
     try {
       requestOverrides = await applyRequestOverrides(req.headers, payload);
     } catch {
-      await writeSecurityAuditEvent({ surface: 'search_api', action: 'request_validation', outcome: 'denied', reason: 'invalid_provider_url', actorId: auth.userId });
+      writeSecurityAuditEvent({ surface: 'search_api', action: 'request_validation', outcome: 'denied', reason: 'invalid_provider_url', actorId: auth.userId });
       res.statusCode = 400;
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify({ error: 'INVALID_PROVIDER_CONFIGURATION' }));
@@ -149,7 +149,7 @@ export default async function handler(
       }),
     );
   } catch (err) {
-    await writeSecurityAuditEvent({ surface: 'search_api', action: 'request_validation', outcome: 'failure', reason: 'internal_error', actorId: auth.userId });
+    writeSecurityAuditEvent({ surface: 'search_api', action: 'request_validation', outcome: 'failure', reason: 'internal_error', actorId: auth.userId });
     const error = err as Error;
     logger.error({ error: error.message }, 'API Search Error');
     res.statusCode = 500;

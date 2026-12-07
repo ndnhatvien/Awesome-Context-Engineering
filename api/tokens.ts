@@ -95,15 +95,15 @@ export default async function handler(
 
   const auth = getAuthenticatedUser(req);
   if (!auth) {
-    await writeSecurityAuditEvent({ surface: 'token_api', action: 'authentication', outcome: 'denied', reason: 'missing_or_invalid_credential' });
+    writeSecurityAuditEvent({ surface: 'token_api', action: 'authentication', outcome: 'denied', reason: 'missing_or_invalid_credential' });
     sendJson(res, 401, { error: 'UNAUTHORIZED', message: 'Bearer token required' });
     return;
   }
 
-  await writeSecurityAuditEvent({ surface: 'token_api', action: 'authentication', outcome: 'success', reason: 'authentication_succeeded', actorId: auth.userId });
+  writeSecurityAuditEvent({ surface: 'token_api', action: 'authentication', outcome: 'success', reason: 'authentication_succeeded', actorId: auth.userId });
   const rate = await checkRateLimit(auth.userId, 'tokens');
   if (!rate.allowed) {
-    await writeSecurityAuditEvent({
+    writeSecurityAuditEvent({
       surface: 'token_api',
       action: 'rate_limit',
       outcome: rate.unavailable ? 'unavailable' : 'throttled',
@@ -137,7 +137,7 @@ export default async function handler(
     }
 
     if (body.userId !== undefined && body.userId !== auth.userId) {
-      await writeSecurityAuditEvent({ surface: 'token_api', action: 'authorization', outcome: 'denied', reason: 'identity_mismatch', actorId: auth.userId });
+      writeSecurityAuditEvent({ surface: 'token_api', action: 'authorization', outcome: 'denied', reason: 'identity_mismatch', actorId: auth.userId });
       sendJson(res, 403, { error: 'FORBIDDEN', message: 'Tokens can only be created for the authenticated user' });
       return;
     }
@@ -173,7 +173,7 @@ export default async function handler(
         description: description || undefined,
         expiresInDays,
       });
-      await writeSecurityAuditEvent({ surface: 'token_api', action: 'token_create', outcome: 'success', reason: 'authentication_succeeded', actorId: auth.userId });
+      writeSecurityAuditEvent({ surface: 'token_api', action: 'token_create', outcome: 'success', reason: 'authentication_succeeded', actorId: auth.userId });
       sendJson(res, 201, {
         success: true,
         token: created.token,
@@ -202,7 +202,7 @@ export default async function handler(
     try {
       const { listTokens } = await import('../src/auth/tokenManager.js');
       const tokens = listTokens(auth.userId);
-      await writeSecurityAuditEvent({ surface: 'token_api', action: 'token_list', outcome: 'success', reason: 'token_listed', actorId: auth.userId });
+      writeSecurityAuditEvent({ surface: 'token_api', action: 'token_list', outcome: 'success', reason: 'token_listed', actorId: auth.userId });
       sendJson(res, 200, { success: true, tokens });
     } catch {
       sendJson(res, 500, { error: 'TOKEN_LIST_FAILED' });
@@ -221,7 +221,7 @@ export default async function handler(
     try {
       const { revokeToken } = await import('../src/auth/tokenManager.js');
       const success = revokeToken(requestedTokenId, auth.userId);
-      await writeSecurityAuditEvent({
+      writeSecurityAuditEvent({
         surface: 'token_api',
         action: 'token_revoke',
         outcome: success ? 'success' : 'denied',

@@ -23,9 +23,7 @@ function getAuditRpcConfig(): { url: string; key: string } | null {
  * Persist one bounded event using the database RPC. Hash-chain ordering and
  * atomicity are enforced inside PostgreSQL, not in an individual API process.
  */
-export async function persistSecurityAuditEvent(
-  event: SecurityAuditEvent,
-): Promise<boolean> {
+export async function persistSecurityAuditEvent(event: SecurityAuditEvent): Promise<boolean> {
   const config = getAuditRpcConfig();
   if (!config) {
     if (process.env.ACE_AUDIT_PERSISTENCE_REQUIRED === 'true') {
@@ -38,9 +36,7 @@ export async function persistSecurityAuditEvent(
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   timer.unref?.();
   try {
-    const response = await fetch(
-      `${config.url}/rest/v1/rpc/append_security_audit_event`,
-      {
+    const response = await fetch(`${config.url}/rest/v1/rpc/append_security_audit_event`, {
         method: 'POST',
         headers: {
           apikey: config.key,
@@ -74,9 +70,7 @@ export async function verifyPersistedSecurityAuditChain(): Promise<{
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   timer.unref?.();
   try {
-    const response = await fetch(
-      `${config.url}/rest/v1/rpc/verify_security_audit_chain`,
-      {
+    const response = await fetch(`${config.url}/rest/v1/rpc/verify_security_audit_chain`, {
         method: 'POST',
         headers: {
           apikey: config.key,
@@ -92,9 +86,12 @@ export async function verifyPersistedSecurityAuditChain(): Promise<{
       throw new Error(`Security audit verification failed (HTTP ${response.status})`);
     }
     const result: unknown = await response.json();
-    if (!result || typeof result !== 'object' ||
-        typeof (result as { valid?: unknown }).valid !== 'boolean' ||
-        typeof (result as { checked?: unknown }).checked !== 'number') {
+    if (
+      !result ||
+      typeof result !== 'object' ||
+      typeof (result as { valid?: unknown }).valid !== 'boolean' ||
+      typeof (result as { checked?: unknown }).checked !== 'number'
+    ) {
       throw new Error('Security audit verification returned an invalid response');
     }
     return result as { valid: boolean; checked: number; reason?: string; failedSequence?: number };

@@ -139,7 +139,7 @@ export default async function handler(
   // GET discovery metadata is public; all JSON-RPC operations require identity.
   const auth = req.method === 'POST' ? verifyHeaderAuth(req as unknown as Request) : null;
   if (req.method === 'POST' && !auth) {
-    await writeSecurityAuditEvent({ surface: 'mcp_api', action: 'authentication', outcome: 'denied', reason: 'missing_or_invalid_credential' });
+    writeSecurityAuditEvent({ surface: 'mcp_api', action: 'authentication', outcome: 'denied', reason: 'missing_or_invalid_credential' });
     res.statusCode = 401;
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Cache-Control', 'no-store');
@@ -152,10 +152,10 @@ export default async function handler(
   }
 
   if (req.method === 'POST') {
-    await writeSecurityAuditEvent({ surface: 'mcp_api', action: 'authentication', outcome: 'success', reason: 'authentication_succeeded', actorId: auth!.userId });
+    writeSecurityAuditEvent({ surface: 'mcp_api', action: 'authentication', outcome: 'success', reason: 'authentication_succeeded', actorId: auth!.userId });
     const rate = await checkRateLimit(auth!.userId, 'mcp');
     if (!rate.allowed) {
-      await writeSecurityAuditEvent({
+      writeSecurityAuditEvent({
         surface: 'mcp_api',
         action: 'rate_limit',
         outcome: rate.unavailable ? 'unavailable' : 'throttled',
@@ -246,7 +246,7 @@ export default async function handler(
         try {
           requestOverrides = await applyRequestOverrides(req.headers, toolArgs);
         } catch {
-          await writeSecurityAuditEvent({ surface: 'mcp_api', action: 'request_validation', outcome: 'denied', reason: 'invalid_provider_url', actorId: auth!.userId });
+          writeSecurityAuditEvent({ surface: 'mcp_api', action: 'request_validation', outcome: 'denied', reason: 'invalid_provider_url', actorId: auth!.userId });
           res.statusCode = 400;
           res.setHeader('Content-Type', 'application/json');
           res.end(JSON.stringify({ error: 'INVALID_PROVIDER_CONFIGURATION' }));
@@ -346,7 +346,7 @@ export default async function handler(
         }),
       );
     } catch (err) {
-    await writeSecurityAuditEvent({ surface: 'mcp_api', action: 'request_validation', outcome: 'failure', reason: 'internal_error', actorId: auth?.userId });
+    writeSecurityAuditEvent({ surface: 'mcp_api', action: 'request_validation', outcome: 'failure', reason: 'internal_error', actorId: auth?.userId });
       const error = err as Error;
       logger.error({ error: error.message, stack: error.stack }, 'MCP serverless invocation error');
       res.setHeader('Content-Type', 'application/json');
