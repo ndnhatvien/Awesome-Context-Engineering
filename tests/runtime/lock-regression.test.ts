@@ -51,7 +51,7 @@ test('并发锁竞争时第二个请求应在短超时内失败', async () => {
 
   await assert.rejects(
     async () => withLock(projectId, 'waiter', async () => 'waiter-done', 120),
-    /无法获取项目锁/,
+    /(?:无法获取项目锁|Failed to acquire project lock)/,
   );
 
   assert.equal(await holder, 'holder-done');

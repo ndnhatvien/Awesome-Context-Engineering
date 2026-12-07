@@ -33,7 +33,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Lint
-        run: pnpm biome check ./src
+        run: pnpm biome check ./src --max-diagnostics=100
 
       - name: Type check
         run: pnpm tsc --noEmit

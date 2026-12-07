@@ -8,16 +8,34 @@ import healthHandler from '../../api/health.js';
 import mcpHandler from '../../api/mcp.js';
 import searchHandler from '../../api/search.js';
 import tokensHandler from '../../api/tokens.js';
+import { createToken } from '../../src/auth/tokenManager.js';
 import { SupabaseClient } from '../../src/cloud/supabase/supabaseClient.js';
 import { SupabaseVectorStore } from '../../src/cloud/supabase/SupabaseVectorStore.js';
 import { getSupabaseConfig, isSupabaseMode } from '../../src/config.js';
 import type { ChunkRecord } from '../../src/vectorStore/index.js';
+
+// Serverless API tests use a deterministic shared-store stub; production never bypasses Redis.
+process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
+process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
+const originalFetch = globalThis.fetch;
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = String(input);
+  if (url.startsWith('https://redis.test/eval/')) {
+    return new Response(JSON.stringify({ result: [1, 60] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+  return originalFetch(input, init);
+}) as typeof fetch;
+
 
 // Helper to simulate IncomingMessage and ServerResponse for serverless handlers
 function createMockReqRes(options: {
   method?: string;
   url?: string;
   body?: unknown;
+  headers?: Record<string, string>;
 }) {
   const req = new EventEmitter() as unknown as IncomingMessage & {
     method: string;
@@ -196,13 +214,18 @@ test('Vercel API: /api/mcp 支持 OPTIONS 与 GET 工具发现', async () => {
 });
 
 test('Vercel API: /api/mcp 处理 JSON-RPC 2.0 tools/list 请求', async () => {
+  const authToken = createToken({ userId: 'mcp-test-user' }).token;
   const rpcPayload = {
     jsonrpc: '2.0',
     id: 42,
     method: 'tools/list',
   };
 
-  const { req, res } = createMockReqRes({ method: 'POST', body: rpcPayload });
+  const { req, res } = createMockReqRes({
+    method: 'POST',
+    body: rpcPayload,
+    headers: { authorization: `Bearer ${authToken}` },
+  });
   await mcpHandler(req, res);
 
   assert.equal(res.statusCode, 200);
@@ -217,13 +240,20 @@ test('Vercel API: /api/search 参数校验与 405/400 保护', async () => {
   await searchHandler(getReq, getRes);
   assert.equal(getRes.statusCode, 405);
 
-  // Reject missing query
-  const { req: postReq, res: postRes } = createMockReqRes({ method: 'POST', body: {} });
+  // Authenticated requests still validate the required query.
+  const authToken = createToken({ userId: 'search-test-user' }).token;
+  const { req: postReq, res: postRes } = createMockReqRes({
+    method: 'POST',
+    body: {},
+    headers: { authorization: `Bearer ${authToken}` },
+  });
   await searchHandler(postReq, postRes);
   assert.equal(postRes.statusCode, 400);
 });
 
 test('Vercel API: /api/tokens 支持 OPTIONS, POST 创建, GET 列表与 DELETE 吊销', async () => {
+  const authToken = createToken({ userId: 'vercel-dev' }).token;
+  const authorization = { authorization: `Bearer ${authToken}` };
   // 1. OPTIONS CORS
   const { req: optReq, res: optRes } = createMockReqRes({ method: 'OPTIONS' });
   await tokensHandler(optReq, optRes);
@@ -234,6 +264,7 @@ test('Vercel API: /api/tokens 支持 OPTIONS, POST 创建, GET 列表与 DELETE 
   const { req: createReq, res: createRes } = createMockReqRes({
     method: 'POST',
     url: '/api/tokens',
+    headers: authorization,
     body: {
       userId: 'vercel-dev',
       description: 'Vercel Deployment Key',
@@ -253,6 +284,7 @@ test('Vercel API: /api/tokens 支持 OPTIONS, POST 创建, GET 列表与 DELETE 
   const { req: listReq, res: listRes } = createMockReqRes({
     method: 'GET',
     url: '/api/tokens?userId=vercel-dev',
+    headers: authorization,
   });
   await tokensHandler(listReq, listRes);
   assert.equal(listRes.statusCode, 200);
@@ -263,10 +295,40 @@ test('Vercel API: /api/tokens 支持 OPTIONS, POST 创建, GET 列表与 DELETE 
   const { req: delReq, res: delRes } = createMockReqRes({
     method: 'DELETE',
     url: `/api/tokens?id=${createdId}`,
+    headers: authorization,
   });
   await tokensHandler(delReq, delRes);
   assert.equal(delRes.statusCode, 200);
   assert.equal(delRes.json.success, true);
+
+  // Cross-user token creation/listing must be denied.
+  const { req: foreignCreateReq, res: foreignCreateRes } = createMockReqRes({
+    method: 'POST',
+    url: '/api/tokens',
+    headers: authorization,
+    body: { userId: 'another-user', description: 'must not be created' },
+  });
+  await tokensHandler(foreignCreateReq, foreignCreateRes);
+  assert.equal(foreignCreateRes.statusCode, 403);
+
+  const { req: foreignListReq, res: foreignListRes } = createMockReqRes({
+    method: 'GET',
+    url: '/api/tokens?userId=another-user',
+    headers: authorization,
+  });
+  await tokensHandler(foreignListReq, foreignListRes);
+  assert.equal(foreignListRes.statusCode, 403);
+
+  // A user cannot revoke another user's token even if its ID is known.
+  const foreignToken = createToken({ userId: 'another-user' });
+  const { req: foreignDeleteReq, res: foreignDeleteRes } = createMockReqRes({
+    method: 'DELETE',
+    url: `/api/tokens/${foreignToken.id}`,
+    headers: authorization,
+  });
+  await tokensHandler(foreignDeleteReq, foreignDeleteRes);
+  assert.equal(foreignDeleteRes.statusCode, 200);
+  assert.equal(foreignDeleteRes.json.success, false);
 });
 
 // ===========================================
@@ -295,10 +357,22 @@ test('Request Overrides: 支持从 Headers 动态覆盖 Embedding & Reranker 凭
     'x-rerank-api-key': 'sk-dynamic-rerank-key',
   };
 
-  applyRequestOverrides(customHeaders);
+  const { runWithRequestConfig } = await import('../../src/cloud/requestConfig.js');
+  const { getRuntimeConfigValue } = await import('../../src/cloud/requestConfig.js');
+  const overrides = await applyRequestOverrides(customHeaders, undefined, {
+    allowedHosts: ['custom-embedding.api'],
+    lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+  });
+  const previousEmbeddingKey = process.env.EMBEDDINGS_API_KEY;
 
-  assert.equal(process.env.EMBEDDINGS_API_KEY, 'sk-dynamic-embedding-key');
-  assert.equal(process.env.EMBEDDINGS_BASE_URL, 'https://custom-embedding.api/v1');
-  assert.equal(process.env.RERANK_API_KEY, 'sk-dynamic-rerank-key');
+  assert.equal(process.env.EMBEDDINGS_API_KEY, previousEmbeddingKey);
+  await runWithRequestConfig(overrides, async () => {
+    assert.equal(getRuntimeConfigValue('EMBEDDINGS_API_KEY'), 'sk-dynamic-embedding-key');
+    assert.equal(
+      getRuntimeConfigValue('EMBEDDINGS_BASE_URL'),
+      'https://custom-embedding.api/v1',
+    );
+    assert.equal(getRuntimeConfigValue('RERANK_API_KEY'), 'sk-dynamic-rerank-key');
+  });
 });
 

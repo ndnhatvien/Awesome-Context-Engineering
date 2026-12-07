@@ -239,6 +239,13 @@ describe('HTTP Server Tests', { concurrency: 1 }, () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
 
     try {
+      const { createToken } = await import('../../src/auth/tokenManager.js');
+      const authToken = createToken({ userId: 'test-user', description: 'HTTP test auth' }).token;
+      const authHeaders = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      };
+
       // 1. POST /api/tokens
       const createRes = await httpRequest(
         {
@@ -246,7 +253,7 @@ describe('HTTP Server Tests', { concurrency: 1 }, () => {
           port: TEST_PORT,
           path: '/api/tokens',
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: authHeaders,
         },
         JSON.stringify({
           userId: 'test-user',
@@ -268,6 +275,7 @@ describe('HTTP Server Tests', { concurrency: 1 }, () => {
         port: TEST_PORT,
         path: '/api/tokens?userId=test-user',
         method: 'GET',
+        headers: { Authorization: `Bearer ${authToken}` },
       });
 
       assert.equal(listRes.statusCode, 200);
@@ -284,6 +292,7 @@ describe('HTTP Server Tests', { concurrency: 1 }, () => {
         port: TEST_PORT,
         path: `/api/tokens/${createData.tokenId}`,
         method: 'DELETE',
+        headers: { Authorization: `Bearer ${authToken}` },
       });
 
       assert.equal(deleteRes.statusCode, 200);

@@ -1,19 +1,14 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Request } from 'express';
+import { verifyHeaderAuth } from '../src/mcp/sseAuth.js';
 import '../src/config.js';
 import { applyRequestOverrides } from '../src/cloud/overrides.js';
+import { runWithRequestConfig } from '../src/cloud/requestConfig.js';
 import { handleCodebaseRetrieval } from '../src/mcp/tools/codebaseRetrieval.js';
 import { logger } from '../src/utils/logger.js';
-
-async function readBody(req: IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let body = '';
-    req.on('data', (chunk) => {
-      body += chunk;
-    });
-    req.on('end', () => resolve(body));
-    req.on('error', reject);
-  });
-}
+import { checkRateLimit } from '../src/security/rateLimit.js';
+import { writeSecurityAuditEvent } from '../src/security/auditLog.js';
+import { parseBoundedJsonBody, RequestBodyError } from '../src/security/requestBody.js';
 
 /**
  * Vercel Serverless Function Handler for REST Semantic Search
@@ -43,39 +38,134 @@ export default async function handler(
     return;
   }
 
+  const auth = verifyHeaderAuth(req as unknown as Request);
+  if (!auth) {
+    await writeSecurityAuditEvent({ surface: 'search_api', action: 'authentication', outcome: 'denied', reason: 'missing_or_invalid_credential' });
+    res.statusCode = 401;
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(JSON.stringify({ error: 'UNAUTHORIZED', message: 'Valid Bearer token required' }));
+    return;
+  }
+
+  const rate = await checkRateLimit(auth!.userId, 'search');
+  if (!rate.allowed) {
+    await writeSecurityAuditEvent({
+      surface: 'search_api',
+      action: 'rate_limit',
+      outcome: rate.unavailable ? 'unavailable' : 'throttled',
+      reason: rate.unavailable ? 'rate_limiter_unavailable' : 'rate_limit_exceeded',
+      actorId: auth.userId,
+    });
+    res.statusCode = rate.unavailable ? 503 : 429;
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Cache-Control', 'no-store');
+    if (!rate.unavailable) res.setHeader('Retry-After', String(rate.retryAfterSeconds));
+    res.end(JSON.stringify({
+      error: rate.unavailable ? 'RATE_LIMITER_UNAVAILABLE' : 'RATE_LIMIT_EXCEEDED',
+      message: rate.unavailable ? 'Request protection is temporarily unavailable' : 'Too many requests',
+      ...(rate.unavailable ? {} : { retryAfterSeconds: rate.retryAfterSeconds }),
+    }));
+    return;
+  }
+
   try {
-    let payload: Record<string, unknown> = {};
-    if (req.body && typeof req.body === 'object') {
-      payload = req.body as Record<string, unknown>;
-    } else {
-      const raw = await readBody(req);
-      payload = raw ? JSON.parse(raw) : {};
-    }
-
-    applyRequestOverrides(req.headers, payload);
-
-    const query =
-      (payload.information_request as string) ||
-      (payload.query as string) ||
-      (payload.q as string) ||
-      (typeof payload.message === 'string' ? payload.message : '');
-
-    if (!query) {
-      res.statusCode = 400;
+    let payload: Record<string, unknown>;
+    try {
+      payload = await parseBoundedJsonBody(req);
+    } catch (error) {
+      const bodyError = error instanceof RequestBodyError
+        ? error
+        : new RequestBodyError('INVALID_BODY');
+      res.statusCode = bodyError.statusCode;
       res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({ error: 'Missing information_request or query parameter' }));
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify({
+        error: bodyError.code,
+        message: bodyError.code === 'PAYLOAD_TOO_LARGE'
+          ? 'Request body exceeds the 1 MiB limit'
+          : 'A valid JSON object is required',
+      }));
       return;
     }
 
-    const repoPath =
-      (payload.repo_path as string) ||
-      (payload.project_id as string) ||
-      (payload.workspace_root as string) ||
-      (payload.workspacePath as string) ||
-      process.cwd();
-    const technicalTerms = Array.isArray(payload.technical_terms)
-      ? (payload.technical_terms as string[])
-      : undefined;
+    const queryFields = ['information_request', 'query', 'q', 'message'] as const;
+    for (const field of queryFields) {
+      if (payload[field] !== undefined && typeof payload[field] !== 'string') {
+        res.statusCode = 400;
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(JSON.stringify({ error: 'INVALID_QUERY' }));
+        return;
+      }
+    }
+    const query = queryFields
+      .map((field) => payload[field] as string | undefined)
+      .find((value) => Boolean(value?.trim())) ?? '';
+    if (!query || query.length > 16_000) {
+      res.statusCode = 400;
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify({ error: query ? 'QUERY_TOO_LONG' : 'MISSING_QUERY' }));
+      return;
+    }
+
+    const repoFields = ['repo_path', 'project_id', 'workspace_root', 'workspacePath'] as const;
+    for (const field of repoFields) {
+      if (payload[field] !== undefined &&
+          (typeof payload[field] !== 'string' || payload[field].length > 4096)) {
+        res.statusCode = 400;
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(JSON.stringify({ error: 'INVALID_REPOSITORY_REFERENCE' }));
+        return;
+      }
+    }
+    const repoPath = repoFields
+      .map((field) => payload[field] as string | undefined)
+      .find((value) => Boolean(value?.trim())) ?? process.cwd();
+
+    if (payload.technical_terms !== undefined &&
+        (!Array.isArray(payload.technical_terms) ||
+         payload.technical_terms.length > 100 ||
+         payload.technical_terms.some((term) =>
+           typeof term !== 'string' || term.length > 256))) {
+      res.statusCode = 400;
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify({ error: 'INVALID_TECHNICAL_TERMS' }));
+      return;
+    }
+    const technicalTerms = payload.technical_terms as string[] | undefined;
+
+    if (payload.response_mode !== undefined &&
+        !new Set(['overview', 'raw', 'skeleton']).has(payload.response_mode as string)) {
+      res.statusCode = 400;
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify({ error: 'INVALID_RESPONSE_MODE' }));
+      return;
+    }
+    if (payload.cost_aware_ranking !== undefined &&
+        typeof payload.cost_aware_ranking !== 'boolean') {
+      res.statusCode = 400;
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify({ error: 'INVALID_COST_AWARE_RANKING' }));
+      return;
+    }
+
+    let requestOverrides;
+    try {
+      requestOverrides = await applyRequestOverrides(req.headers, payload);
+    } catch {
+      await writeSecurityAuditEvent({ surface: 'search_api', action: 'request_validation', outcome: 'denied', reason: 'invalid_provider_url', actorId: auth.userId });
+      res.statusCode = 400;
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify({ error: 'INVALID_PROVIDER_CONFIGURATION' }));
+      return;
+    }
 
     const url = (req.url || '').split('?')[0];
     const isRawMode = url.includes('/codebase-retrieval-raw') || payload.response_mode === 'raw';
@@ -83,13 +173,13 @@ export default async function handler(
       ? 'raw'
       : (payload.response_mode as 'overview' | 'raw' | 'skeleton' | undefined) || 'overview';
 
-    const result = await handleCodebaseRetrieval({
+    const result = await runWithRequestConfig(requestOverrides, () => handleCodebaseRetrieval({
       repo_path: repoPath,
       information_request: query,
       technical_terms: technicalTerms,
       cost_aware_ranking: Boolean(payload.cost_aware_ranking ?? true),
       response_mode: responseMode,
-    });
+    }));
 
     const text = result.content?.[0]?.text || '';
     res.statusCode = result.isError ? 500 : 200;
@@ -104,10 +194,11 @@ export default async function handler(
       }),
     );
   } catch (err) {
+    await writeSecurityAuditEvent({ surface: 'search_api', action: 'request_validation', outcome: 'failure', reason: 'internal_error', actorId: auth.userId });
     const error = err as Error;
     logger.error({ error: error.message }, 'API Search Error');
     res.statusCode = 500;
     res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ error: error.message }));
+    res.end(JSON.stringify({ error: 'INTERNAL_SERVER_ERROR' }));
   }
 }

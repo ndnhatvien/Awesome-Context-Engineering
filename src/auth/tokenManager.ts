@@ -305,27 +305,35 @@ export function listTokens(userId: string): Token[] {
 /**
  * Revoke a token
  */
-export function revokeToken(tokenId: string): boolean {
+export function revokeToken(tokenId: string, ownerUserId?: string): boolean {
   if (isSqliteUsable()) {
+    let db: Database.Database | undefined;
     try {
-      const db = initTokensDb();
-      const stmt = db.prepare(`
-        UPDATE tokens SET is_active = 0 WHERE id = ?
-      `);
-      const result = stmt.run(tokenId);
-      db.close();
+      db = initTokensDb();
+      const stmt = db.prepare(
+        ownerUserId
+          ? 'UPDATE tokens SET is_active = 0 WHERE id = ? AND user_id = ?'
+          : 'UPDATE tokens SET is_active = 0 WHERE id = ?',
+      );
+      const result = ownerUserId ? stmt.run(tokenId, ownerUserId) : stmt.run(tokenId);
       return result.changes > 0;
     } catch {
       sqliteAvailable = false;
+    } finally {
+      db?.close();
     }
   }
 
-  // Fallback revoking
+  // Fallback revoking; enforce ownership when called from user-facing APIs.
   const tokens = readFallbackTokens();
   let changed = false;
-  for (const t of tokens) {
-    if (t.id === tokenId) {
-      t.is_active = 0;
+  for (const token of tokens) {
+    if (
+      token.id === tokenId &&
+      token.is_active === 1 &&
+      (!ownerUserId || token.user_id === ownerUserId)
+    ) {
+      token.is_active = 0;
       changed = true;
     }
   }
