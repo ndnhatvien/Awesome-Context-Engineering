@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import '../src/config.js';
 import { applyRequestOverrides } from '../src/cloud/overrides.js';
+import { runWithRequestConfig } from '../src/cloud/requestConfig.js';
 import { handleCodebaseRetrieval } from '../src/mcp/tools/codebaseRetrieval.js';
 import { logger } from '../src/utils/logger.js';
 
@@ -52,7 +53,7 @@ export default async function handler(
       payload = raw ? JSON.parse(raw) : {};
     }
 
-    applyRequestOverrides(req.headers, payload);
+    const requestOverrides = applyRequestOverrides(req.headers, payload);
 
     const query =
       (payload.information_request as string) ||
@@ -83,7 +84,7 @@ export default async function handler(
       ? 'raw'
       : (payload.response_mode as 'overview' | 'raw' | 'skeleton' | undefined) || 'overview';
 
-    const result = await handleCodebaseRetrieval({
+    const result = await runWithRequestConfig(requestOverrides, () => handleCodebaseRetrieval({
       repo_path: repoPath,
       information_request: query,
       technical_terms: technicalTerms,
