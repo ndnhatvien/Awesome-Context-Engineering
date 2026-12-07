@@ -9,6 +9,7 @@ import {
   handleGenerateCommitMessage,
 } from '../src/mcp/tools/index.js';
 import { applyRequestOverrides } from '../src/cloud/overrides.js';
+import { runWithRequestConfig } from '../src/cloud/requestConfig.js';
 import { logger } from '../src/utils/logger.js';
 
 interface JsonRpcRequest {
@@ -185,11 +186,12 @@ export default async function handler(
         const toolName = params?.name;
         const toolArgs = params?.arguments ?? {};
 
-        // 允许从 Headers 或 Tool Arguments 动态覆盖 API Keys
-        applyRequestOverrides(req.headers, toolArgs);
+        // Provider credentials are isolated to this invocation.
+        const requestOverrides = applyRequestOverrides(req.headers, toolArgs);
 
         let toolResult: { content: Array<{ type: 'text'; text: string }>; isError?: boolean };
 
+        await runWithRequestConfig(requestOverrides, async () => {
         switch (toolName) {
           case 'codebase-retrieval':
             toolResult = await handleCodebaseRetrieval(
@@ -234,6 +236,7 @@ export default async function handler(
             return;
         }
 
+        });
         res.setHeader('Content-Type', 'application/json');
         res.statusCode = 200;
         res.end(
