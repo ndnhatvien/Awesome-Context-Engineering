@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import ignore from 'ignore';
-import { getExcludePatterns, getIncludePatterns } from '../config.js';
+import { getExcludePatterns, getFilterEnvValues, getIncludePatterns } from '../config.js';
 import { isAllowedExtension } from './language.js';
 
 let ignoreInstance: ignore.Ignore | null = null;
@@ -56,12 +56,10 @@ async function generateConfigHash(rootPath: string): Promise<string> {
   await addFileHash(path.join(rootPath, '.aceinclude'));
   await addFileHash(path.join(rootPath, '.coderecallinclude'));
 
-  // 加上环境变量 IGNORE_PATTERNS
-  const envExcludePatterns = process.env.IGNORE_PATTERNS || '';
+  // 加上环境变量 IGNORE_PATTERNS / INCLUDE_PATTERNS
+  const { ignorePatterns: envExcludePatterns, includePatterns: envIncludePatterns } =
+    getFilterEnvValues();
   hashes.push(crypto.createHash('sha256').update(envExcludePatterns).digest('hex'));
-
-  // 加上环境变量 INCLUDE_PATTERNS
-  const envIncludePatterns = process.env.INCLUDE_PATTERNS || '';
   hashes.push(crypto.createHash('sha256').update(envIncludePatterns).digest('hex'));
 
   // 合并所有 hashes

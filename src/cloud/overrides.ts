@@ -1,58 +1,75 @@
 import type { IncomingHttpHeaders } from 'node:http';
+import { type ConfigOverrides, updateRuntimeEnv } from '../config.js';
 
 /**
- * 支持从 Request Headers 或 Body 动态覆盖 Embedding / Reranker / Supabase 凭据
- * 允许在 MCP Client (Cursor, Windsurf, Claude Desktop, Web UI) 中动态传入 API Keys
+ * 从 Request Headers 或 Body 提取动态覆盖的 Embedding / Reranker / Supabase 凭据
  */
-export function applyRequestOverrides(
+export function extractRequestOverrides(
   headers: IncomingHttpHeaders,
   payload?: Record<string, unknown>,
-): void {
+): ConfigOverrides {
   const getHeader = (name: string): string | undefined => {
     const val = headers[name.toLowerCase()];
     return Array.isArray(val) ? val[0] : val;
   };
+
+  const overrides: ConfigOverrides = {};
 
   const embKey =
     getHeader('x-embeddings-api-key') ||
     getHeader('x-embeddings-api-keys') ||
     (payload?.embeddings_api_key as string) ||
     (payload?.embeddings_api_keys as string);
-  if (embKey) process.env.EMBEDDINGS_API_KEY = embKey;
+  if (embKey) overrides.EMBEDDINGS_API_KEY = embKey;
 
   const embBase = getHeader('x-embeddings-base-url') || (payload?.embeddings_base_url as string);
-  if (embBase) process.env.EMBEDDINGS_BASE_URL = embBase;
+  if (embBase) overrides.EMBEDDINGS_BASE_URL = embBase;
 
   const embModel = getHeader('x-embeddings-model') || (payload?.embeddings_model as string);
-  if (embModel) process.env.EMBEDDINGS_MODEL = embModel;
+  if (embModel) overrides.EMBEDDINGS_MODEL = embModel;
 
   const embDim =
     getHeader('x-embeddings-dimensions') ||
     (payload?.embeddings_dimensions !== undefined
       ? String(payload.embeddings_dimensions)
       : undefined);
-  if (embDim) process.env.EMBEDDINGS_DIMENSIONS = embDim;
+  if (embDim) overrides.EMBEDDINGS_DIMENSIONS = embDim;
 
   const rerankKey =
     getHeader('x-rerank-api-key') ||
     getHeader('x-rerank-api-keys') ||
     (payload?.rerank_api_key as string) ||
     (payload?.rerank_api_keys as string);
-  if (rerankKey) process.env.RERANK_API_KEY = rerankKey;
+  if (rerankKey) overrides.RERANK_API_KEY = rerankKey;
 
   const rerankBase = getHeader('x-rerank-base-url') || (payload?.rerank_base_url as string);
-  if (rerankBase) process.env.RERANK_BASE_URL = rerankBase;
+  if (rerankBase) overrides.RERANK_BASE_URL = rerankBase;
 
   const rerankModel = getHeader('x-rerank-model') || (payload?.rerank_model as string);
-  if (rerankModel) process.env.RERANK_MODEL = rerankModel;
+  if (rerankModel) overrides.RERANK_MODEL = rerankModel;
 
   const supabaseUrl = getHeader('x-supabase-url') || (payload?.supabase_url as string);
-  if (supabaseUrl) process.env.SUPABASE_URL = supabaseUrl;
+  if (supabaseUrl) overrides.SUPABASE_URL = supabaseUrl;
 
   const supabaseKey =
     getHeader('x-supabase-service-role-key') ||
     getHeader('x-supabase-key') ||
     (payload?.supabase_service_role_key as string) ||
     (payload?.supabase_key as string);
-  if (supabaseKey) process.env.SUPABASE_SERVICE_ROLE_KEY = supabaseKey;
+  if (supabaseKey) overrides.SUPABASE_SERVICE_ROLE_KEY = supabaseKey;
+
+  return overrides;
+}
+
+/**
+ * 兼容旧调用方：同步写入运行时环境变量；HTTP/Serverless 请求建议优先使用 runWithConfigOverrides + extractRequestOverrides
+ */
+export function applyRequestOverrides(
+  headers: IncomingHttpHeaders,
+  payload?: Record<string, unknown>,
+): void {
+  const overrides = extractRequestOverrides(headers, payload);
+  if (Object.keys(overrides).length > 0) {
+    updateRuntimeEnv(overrides as Record<string, string>);
+  }
 }

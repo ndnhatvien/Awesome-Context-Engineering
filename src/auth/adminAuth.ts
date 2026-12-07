@@ -4,8 +4,10 @@
  * Provides simple admin password protection for the HTTP server
  */
 
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
+import { getAdminPasswordConfig } from '../config.js';
+import { logger } from '../utils/logger.js';
 
 export interface AdminAuthConfig {
   /** Admin password (plain text or hashed) */
@@ -25,20 +27,34 @@ export function hashPassword(password: string): string {
  * Verify admin password
  */
 export function verifyAdminPassword(providedPassword: string, storedPassword: string): boolean {
-  // If stored password looks like a hash (64 hex chars), compare hashes
-  if (/^[a-f0-9]{64}$/i.test(storedPassword)) {
-    return hashPassword(providedPassword) === storedPassword.toLowerCase();
+  if (!providedPassword || !storedPassword) {
+    return false;
   }
 
-  // Otherwise, compare plain text
-  return providedPassword === storedPassword;
+  // If stored password looks like a hash (64 hex chars), compare hashes
+  const providedHash = hashPassword(providedPassword);
+  const expectedHash = /^[a-f0-9]{64}$/i.test(storedPassword)
+    ? storedPassword.toLowerCase()
+    : hashPassword(storedPassword);
+
+  const a = Buffer.from(providedHash, 'utf8');
+  const b = Buffer.from(expectedHash, 'utf8');
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
+let warnedEphemeralAdmin = false;
+
 /**
- * Get admin auth config from environment
+ * Get admin auth config from centralized config module
  */
 export function getAdminAuthConfig(): AdminAuthConfig {
-  const password = process.env.ACE_ADMIN_PASSWORD || process.env.ADMIN_PASSWORD || 'admin';
+  const { password, isEphemeral } = getAdminPasswordConfig();
+  if (isEphemeral && !warnedEphemeralAdmin) {
+    warnedEphemeralAdmin = true;
+    logger.warn(
+      'ACE_ADMIN_PASSWORD is not configured; using an ephemeral random per-process admin password',
+    );
+  }
 
   return {
     password,
@@ -91,33 +107,52 @@ export function createAdminAuthMiddleware() {
   };
 }
 
-/**
- * Generate session token
- */
-export function generateSessionToken(password: string): string {
-  const timestamp = Date.now();
-  const payload = `${password}:${timestamp}`;
-  return Buffer.from(payload).toString('base64');
+function signSessionTimestamp(timestampStr: string, secret: string): string {
+  return createHmac('sha256', secret).update(timestampStr).digest('hex');
 }
 
 /**
- * Verify session token
+ * Generate HMAC-signed session token (no password material stored in cookie)
+ */
+export function generateSessionToken(password: string): string {
+  const timestampStr = String(Date.now());
+  const sig = signSessionTimestamp(timestampStr, password);
+  return `${timestampStr}.${sig}`;
+}
+
+/**
+ * Verify HMAC-signed session token
  */
 export function verifySessionToken(token: string, adminPassword: string): boolean {
   try {
-    const payload = Buffer.from(token, 'base64').toString('ascii');
-    const [password, timestampStr] = payload.split(':');
-
-    if (!verifyAdminPassword(password, adminPassword)) {
+    if (!token || !adminPassword) {
       return false;
     }
 
-    // Check token age (valid for 24 hours)
-    const timestamp = parseInt(timestampStr, 10);
+    const dotIdx = token.indexOf('.');
+    if (dotIdx <= 0) {
+      return false;
+    }
+
+    const timestampStr = token.slice(0, dotIdx);
+    const providedSig = token.slice(dotIdx + 1);
+    const expectedSig = signSessionTimestamp(timestampStr, adminPassword);
+
+    const sigBuf = Buffer.from(providedSig, 'utf8');
+    const expectedBuf = Buffer.from(expectedSig, 'utf8');
+    if (sigBuf.length !== expectedBuf.length || !timingSafeEqual(sigBuf, expectedBuf)) {
+      return false;
+    }
+
+    // Check token age (valid for 24 hours, reject future timestamps)
+    const timestamp = Number.parseInt(timestampStr, 10);
+    if (!Number.isFinite(timestamp)) {
+      return false;
+    }
     const age = Date.now() - timestamp;
     const maxAge = 24 * 60 * 60 * 1000; // 24 hours
 
-    return age < maxAge;
+    return age >= 0 && age < maxAge;
   } catch {
     return false;
   }

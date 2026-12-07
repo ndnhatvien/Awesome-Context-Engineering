@@ -10,6 +10,7 @@
  * 此模块必须在应用启动时最先导入，以确保环境变量在其他模块加载前可用。
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import dotenv from 'dotenv';
@@ -294,10 +295,57 @@ function parseApiKeys(value: string | undefined): string[] {
     .filter((item): item is string => item !== null);
 }
 
+export type ConfigOverrides = Partial<
+  Record<
+    | 'EMBEDDINGS_API_KEY'
+    | 'EMBEDDINGS_API_KEYS'
+    | 'EMBEDDINGS_BASE_URL'
+    | 'EMBEDDINGS_MODEL'
+    | 'EMBEDDINGS_DIMENSIONS'
+    | 'RERANK_API_KEY'
+    | 'RERANK_API_KEYS'
+    | 'RERANK_BASE_URL'
+    | 'RERANK_MODEL'
+    | 'SUPABASE_URL'
+    | 'SUPABASE_SERVICE_ROLE_KEY',
+    string
+  >
+>;
+
+const requestOverridesStorage = new AsyncLocalStorage<ConfigOverrides>();
+
+/**
+ * 在请求作用域内隔离动态覆盖的凭据与服务端点，避免并发请求互相污染 process.env。
+ */
+export function runWithConfigOverrides<T>(overrides: ConfigOverrides, fn: () => T): T {
+  const current = requestOverridesStorage.getStore();
+  const merged = current ? { ...current, ...overrides } : overrides;
+  return requestOverridesStorage.run(merged, fn);
+}
+
+function getEnvValue(name: keyof ConfigOverrides | string): string | undefined {
+  const store = requestOverridesStorage.getStore();
+  if (store && Object.hasOwn(store, name)) {
+    return store[name as keyof ConfigOverrides];
+  }
+  return process.env[name];
+}
+
 /**
  * 合并多 Key 与旧单 Key，保持顺序并去重
  */
 function resolveApiKeys(singleKeyEnvName: string, multiKeyEnvName: string): string[] {
+  const store = requestOverridesStorage.getStore();
+  if (store && (Object.hasOwn(store, singleKeyEnvName) || Object.hasOwn(store, multiKeyEnvName))) {
+    const overrideMulti = parseApiKeys(store[multiKeyEnvName as keyof ConfigOverrides]);
+    const overrideSingle = normalizeApiKey(store[singleKeyEnvName as keyof ConfigOverrides]);
+    const overrideMerged = [...overrideMulti];
+    if (overrideSingle) {
+      overrideMerged.push(overrideSingle);
+    }
+    return [...new Set(overrideMerged)];
+  }
+
   const parsedMultiKeys = parseApiKeys(process.env[multiKeyEnvName]);
   const singleKey = normalizeApiKey(process.env[singleKeyEnvName]);
 
@@ -350,14 +398,16 @@ export function checkEmbeddingEnv(): EnvCheckResult {
 
   const missingVars: string[] = [];
   const apiKeys = resolveApiKeys('EMBEDDINGS_API_KEY', 'EMBEDDINGS_API_KEYS');
+  const embBaseUrl = getEnvValue('EMBEDDINGS_BASE_URL');
+  const embModel = getEnvValue('EMBEDDINGS_MODEL');
 
-  if (apiKeys.length === 0 && !isLoopbackUrl(process.env.EMBEDDINGS_BASE_URL)) {
+  if (apiKeys.length === 0 && !isLoopbackUrl(embBaseUrl)) {
     missingVars.push('EMBEDDINGS_API_KEY 或 EMBEDDINGS_API_KEYS');
   }
-  if (!process.env.EMBEDDINGS_BASE_URL) {
+  if (!embBaseUrl) {
     missingVars.push('EMBEDDINGS_BASE_URL');
   }
-  if (!process.env.EMBEDDINGS_MODEL) {
+  if (!embModel) {
     missingVars.push('EMBEDDINGS_MODEL');
   }
 
@@ -374,14 +424,16 @@ export function checkEmbeddingEnv(): EnvCheckResult {
 export function checkRerankerEnv(): EnvCheckResult {
   const missingVars: string[] = [];
   const apiKeys = resolveApiKeys('RERANK_API_KEY', 'RERANK_API_KEYS');
+  const rerankBaseUrl = getEnvValue('RERANK_BASE_URL');
+  const rerankModel = getEnvValue('RERANK_MODEL');
 
-  if (apiKeys.length === 0 && !isLoopbackUrl(process.env.RERANK_BASE_URL)) {
+  if (apiKeys.length === 0 && !isLoopbackUrl(rerankBaseUrl)) {
     missingVars.push('RERANK_API_KEY 或 RERANK_API_KEYS');
   }
-  if (!process.env.RERANK_BASE_URL) {
+  if (!rerankBaseUrl) {
     missingVars.push('RERANK_BASE_URL');
   }
-  if (!process.env.RERANK_MODEL) {
+  if (!rerankModel) {
     missingVars.push('RERANK_MODEL');
   }
 
@@ -400,7 +452,7 @@ export function getEmbeddingProvider(): EmbeddingProviderKind {
 }
 
 export function getConfiguredEmbeddingModel(): string | undefined {
-  const model = process.env.EMBEDDINGS_MODEL?.trim();
+  const model = getEnvValue('EMBEDDINGS_MODEL')?.trim();
   return model ? model : undefined;
 }
 
@@ -466,8 +518,8 @@ export function getLocalEmbeddingConfig(): LocalEmbeddingConfig {
  */
 export function getEmbeddingConfig(): EmbeddingConfig {
   const apiKeys = resolveApiKeys('EMBEDDINGS_API_KEY', 'EMBEDDINGS_API_KEYS');
-  const baseUrl = process.env.EMBEDDINGS_BASE_URL;
-  const model = process.env.EMBEDDINGS_MODEL;
+  const baseUrl = getEnvValue('EMBEDDINGS_BASE_URL');
+  const model = getEnvValue('EMBEDDINGS_MODEL');
   const rateProfile = resolveProfile<EmbeddingRateProfile>(
     process.env.EMBEDDINGS_RATE_PROFILE,
     ['safe', 'balanced', 'fast', 'local'],
@@ -491,7 +543,7 @@ export function getEmbeddingConfig(): EmbeddingConfig {
     throw new Error('EMBEDDINGS_API_KEY 或 EMBEDDINGS_API_KEYS 环境变量未设置');
   }
 
-  const dimensions = parseInt(process.env.EMBEDDINGS_DIMENSIONS || '1024', 10);
+  const dimensions = parseInt(getEnvValue('EMBEDDINGS_DIMENSIONS') || '1024', 10);
   const maxRpm = parseInt(process.env.EMBEDDINGS_MAX_RPM || String(rateDefaults.maxRpm), 10);
   const maxTpm = parseInt(process.env.EMBEDDINGS_MAX_TPM || String(rateDefaults.maxTpm), 10);
   const rawBatchSize = parseInt(process.env.EMBEDDINGS_BATCH_SIZE || '20', 10);
@@ -547,8 +599,8 @@ export function getEmbeddingConfig(): EmbeddingConfig {
  */
 export function getRerankerConfig(): RerankerConfig {
   const apiKeys = resolveApiKeys('RERANK_API_KEY', 'RERANK_API_KEYS');
-  const baseUrl = process.env.RERANK_BASE_URL;
-  const model = process.env.RERANK_MODEL;
+  const baseUrl = getEnvValue('RERANK_BASE_URL');
+  const model = getEnvValue('RERANK_MODEL');
   const topN = parseInt(process.env.RERANK_TOP_N || '10', 10);
 
   if (!baseUrl) {
@@ -816,9 +868,9 @@ export interface SupabaseEnvConfig {
  * 获取 Supabase 配置（用于 Vercel / Cloud 部署）
  */
 export function getSupabaseConfig(): SupabaseEnvConfig | null {
-  const url = process.env.SUPABASE_URL;
+  const url = getEnvValue('SUPABASE_URL');
   const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    getEnvValue('SUPABASE_SERVICE_ROLE_KEY') ||
     process.env.SUPABASE_ANON_KEY ||
     process.env.SUPABASE_KEY;
 
@@ -838,11 +890,112 @@ export function getSupabaseConfig(): SupabaseEnvConfig | null {
 export function isSupabaseMode(): boolean {
   if (process.env.ACE_STORAGE_MODE === 'supabase') return true;
   return Boolean(
-    process.env.SUPABASE_URL &&
-      (process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    getEnvValue('SUPABASE_URL') &&
+      (getEnvValue('SUPABASE_SERVICE_ROLE_KEY') ||
         process.env.SUPABASE_ANON_KEY ||
         process.env.SUPABASE_KEY),
   );
+}
+
+const EPHEMERAL_ADMIN_PASSWORD = crypto.randomBytes(18).toString('base64url');
+const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+
+/**
+ * 获取管理员密码配置；未显式设置时使用进程级随机密码（不再回退为弱密码 'admin'）
+ */
+export function getAdminPasswordConfig(): { password: string; isEphemeral: boolean } {
+  const configured = process.env.ACE_ADMIN_PASSWORD || process.env.ADMIN_PASSWORD;
+  if (configured) {
+    return { password: configured, isEphemeral: false };
+  }
+  return { password: EPHEMERAL_ADMIN_PASSWORD, isEphemeral: true };
+}
+
+/**
+ * 获取 Express session 签名密钥
+ */
+export function getSessionSecret(): string {
+  return (
+    process.env.ACE_SESSION_SECRET ||
+    process.env.ACE_ADMIN_PASSWORD ||
+    process.env.ADMIN_PASSWORD ||
+    EPHEMERAL_SESSION_SECRET
+  );
+}
+
+/**
+ * 获取 Google OAuth 配置
+ */
+export function getGoogleOAuthConfig(): { clientId: string; clientSecret: string } | null {
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  if (!clientId || !clientSecret) return null;
+  return { clientId, clientSecret };
+}
+
+/**
+ * 获取当前工作区路径与 HOME 目录
+ */
+export function getWorkspacePath(): string {
+  return process.env.WORKSPACE_PATH || process.cwd();
+}
+
+export function getHomeDir(): string {
+  return process.env.HOME || process.env.USERPROFILE || '';
+}
+
+/**
+ * 获取 Filter 环境变量原始值（供 config hash 计算）
+ */
+export function getFilterEnvValues(): { ignorePatterns: string; includePatterns: string } {
+  return {
+    ignorePatterns: process.env.IGNORE_PATTERNS || '',
+    includePatterns: process.env.INCLUDE_PATTERNS || '',
+  };
+}
+
+/**
+ * 获取 Git Commit 消息生成所需的 LLM 配置
+ */
+export function getGitCommitLlmConfig(): { baseUrl?: string; apiKey?: string; model: string } {
+  const baseUrl =
+    process.env.ACE_LLM_BASE_URL ||
+    process.env.RERANK_BASE_URL?.replace('/rerank', '/chat/completions');
+  const apiKey = process.env.ACE_LLM_API_KEY || process.env.RERANK_API_KEYS?.split(',')[0]?.trim();
+  const model = process.env.ACE_LLM_MODEL || 'Qwen/Qwen2.5-7B-Instruct';
+  return { baseUrl, apiKey, model };
+}
+
+/**
+ * 获取 Dashboard 展示所需的环境变量快照
+ */
+export function getDashboardEnvSnapshot(): {
+  embeddingsApiKeys: string;
+  embeddingsBaseUrl: string;
+  embeddingsModel: string;
+  rerankApiKeys: string;
+  rerankBaseUrl: string;
+  rerankModel: string;
+  googleClientId: string;
+  googleClientSecret: string;
+} {
+  return {
+    embeddingsApiKeys: process.env.EMBEDDINGS_API_KEYS || '',
+    embeddingsBaseUrl: process.env.EMBEDDINGS_BASE_URL || '',
+    embeddingsModel: process.env.EMBEDDINGS_MODEL || '',
+    rerankApiKeys: process.env.RERANK_API_KEYS || '',
+    rerankBaseUrl: process.env.RERANK_BASE_URL || '',
+    rerankModel: process.env.RERANK_MODEL || '',
+    googleClientId: process.env.GOOGLE_CLIENT_ID || '',
+    googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+  };
+}
+
+/**
+ * 运行时热更新配置环境变量（供 Web Dashboard 保存后同步内存快照）
+ */
+export function updateRuntimeEnv(updates: Record<string, string>): void {
+  Object.assign(process.env, updates);
 }
 
 export { isDev };

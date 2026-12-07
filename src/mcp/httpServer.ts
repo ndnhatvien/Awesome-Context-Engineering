@@ -19,13 +19,21 @@ import {
   verifyAdminPassword,
   verifySessionToken,
 } from '../auth/adminAuth.js';
+import {
+  getDashboardEnvSnapshot,
+  getGoogleOAuthConfig,
+  getHomeDir,
+  getSessionSecret,
+  getWorkspacePath,
+  updateRuntimeEnv,
+} from '../config.js';
 import { createUser, getUserByEmail, initUsersDb, regenerateUserToken } from '../db/users.js';
 import { logger } from '../utils/logger.js';
 import { AVAILABLE_AGENT_TOOLS, createAgentRoutes } from './agentRoutes.js';
 import { createContextSyncRoutes } from './contextSyncRoutes.js';
 import { executeWithProgressHeartbeat } from './progressHeartbeat.js';
 import { sessionManager } from './sessionManager.js';
-import { authenticateMCP, getAuthUser, requireAuth } from './sseAuth.js';
+import { authenticateMCP, getAuthUser, requireApiAuth, requireAuth } from './sseAuth.js';
 import {
   agentMemorySchema,
   codebaseImpactSchema,
@@ -410,7 +418,7 @@ function createMcpServer(): Server {
 }
 
 function getPreferredHomeEnvFilePath() {
-  const home = process.env.HOME || process.env.USERPROFILE || '';
+  const home = getHomeDir();
   return path.join(home, '.ace', '.env');
 }
 
@@ -2337,7 +2345,7 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
   // Setup session
   app.use(
     session({
-      secret: process.env.ACE_ADMIN_PASSWORD || 'ace-secret-fallback',
+      secret: getSessionSecret(),
       resave: false,
       saveUninitialized: false,
       cookie: { maxAge: 24 * 60 * 60 * 1000 },
@@ -2362,12 +2370,13 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
     }
   });
 
-  if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
+  const googleOAuth = getGoogleOAuthConfig();
+  if (googleOAuth) {
     passport.use(
       new GoogleStrategy(
         {
-          clientID: process.env.GOOGLE_CLIENT_ID,
-          clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+          clientID: googleOAuth.clientId,
+          clientSecret: googleOAuth.clientSecret,
           callbackURL: '/auth/google/callback',
         },
         (_accessToken, _refreshToken, profile, done) => {
@@ -2393,7 +2402,7 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
 
   // Auth Routes
   app.get('/auth/google', (req, res, next) => {
-    if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
+    if (getGoogleOAuthConfig()) {
       passport.authenticate('google', { scope: ['profile', 'email'] })(req, res, next);
     } else {
       res
@@ -2405,7 +2414,7 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
   app.get(
     '/auth/google/callback',
     (req, res, next) => {
-      if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
+      if (getGoogleOAuthConfig()) {
         passport.authenticate('google', { failureRedirect: '/?error=1' })(req, res, next);
       } else {
         res.redirect('/?error=1');
@@ -2439,12 +2448,9 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
     }
   });
 
-  // Apply MCP authentication middleware (skip for admin/health endpoints)
-  app.use(authenticateMCP);
-
-  // Custom Cookie Parser Middleware
+  // Custom Cookie Parser Middleware (must run before authenticateMCP for session checks)
   app.use((req: Request, _res: Response, next) => {
-    (req as any).cookies = {};
+    (req as Request & { cookies?: Record<string, string> }).cookies = {};
     const cookieHeader = req.headers.cookie;
     if (cookieHeader) {
       for (const cookie of cookieHeader.split(';')) {
@@ -2452,12 +2458,16 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
         if (parts.length >= 2) {
           const name = parts[0].trim();
           const value = parts.slice(1).join('=').trim();
-          (req as any).cookies[name] = decodeURIComponent(value);
+          (req as Request & { cookies: Record<string, string> }).cookies[name] =
+            decodeURIComponent(value);
         }
       }
     }
     next();
   });
+
+  // Apply MCP/Agent/Token authentication middleware (skip public/dashboard endpoints)
+  app.use(authenticateMCP);
 
   // Public health and compatibility endpoints
   app.get('/health', (_req: Request, res: Response) => {
@@ -2661,13 +2671,14 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
   // Admin dashboard (GET /)
   app.get('/', async (req: Request, res: Response) => {
     const success = req.query.success === 'true';
-    const workspacePath = process.env.WORKSPACE_PATH || process.cwd();
+    const workspacePath = getWorkspacePath();
     const envFilePath = getActiveEnvFilePath();
 
     const config = getAdminAuthConfig();
-    const sessionToken = (req as any).cookies?.ace_session;
+    const sessionToken = (req as Request & { cookies?: Record<string, string> }).cookies
+      ?.ace_session;
     const isPasswordAuthenticated =
-      sessionToken && verifySessionToken(sessionToken, config.password!);
+      sessionToken && config.password && verifySessionToken(sessionToken, config.password);
     const isGoogleAuthenticated = req.isAuthenticated ? req.isAuthenticated() : false;
     const isAuthenticated = isPasswordAuthenticated || isGoogleAuthenticated;
 
@@ -2679,7 +2690,7 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
       } else {
         loginHtml = loginHtml.replace(/\{\{#if error\}\}[\s\S]*?\{\{\/if\}\}/, '');
       }
-      if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
+      if (getGoogleOAuthConfig()) {
         loginHtml = loginHtml.replace('{{#if googleConfigured}}', '').replace('{{/if}}', '');
       } else {
         loginHtml = loginHtml.replace(/\{\{#if googleConfigured\}\}[\s\S]*?\{\{\/if\}\}/, '');
@@ -2712,8 +2723,9 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
       ? '<form action="/auth/token/regenerate" method="POST" style="position: absolute; right: 0; top: -28px;"><button type="submit" style="background: none; border: none; color: var(--warning); cursor: pointer; font-size: 0.8rem; text-decoration: underline;">Regenerate Token</button></form>'
       : '';
 
-    const hasEmbeddingKey = !!process.env.EMBEDDINGS_API_KEYS;
-    const hasRerankKey = !!process.env.RERANK_API_KEYS;
+    const envSnapshot = getDashboardEnvSnapshot();
+    const hasEmbeddingKey = Boolean(envSnapshot.embeddingsApiKeys);
+    const hasRerankKey = Boolean(envSnapshot.rerankApiKeys);
 
     let html = ADMIN_HTML_TEMPLATE;
 
@@ -2792,19 +2804,16 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
       .replace(/\{\{apiToken\}\}/g, escapeHtml(apiToken))
       .replace('{{regenerateButton}}', regenerateHtml)
       .replace('{{adminTokenHtml}}', adminTokenHtml)
-      .replace(
-        /\{\{embeddingsApiKeys\}\}/g,
-        escapeHtml(maskApiKeys(process.env.EMBEDDINGS_API_KEYS || '')),
-      )
-      .replace(/\{\{embeddingsBaseUrl\}\}/g, escapeHtml(process.env.EMBEDDINGS_BASE_URL || ''))
-      .replace(/\{\{embeddingsModel\}\}/g, escapeHtml(process.env.EMBEDDINGS_MODEL || ''))
-      .replace(/\{\{rerankApiKeys\}\}/g, escapeHtml(maskApiKeys(process.env.RERANK_API_KEYS || '')))
-      .replace(/\{\{rerankBaseUrl\}\}/g, escapeHtml(process.env.RERANK_BASE_URL || ''))
-      .replace(/\{\{rerankModel\}\}/g, escapeHtml(process.env.RERANK_MODEL || ''))
-      .replace(/\{\{googleClientId\}\}/g, escapeHtml(process.env.GOOGLE_CLIENT_ID || ''))
+      .replace(/\{\{embeddingsApiKeys\}\}/g, escapeHtml(maskApiKeys(envSnapshot.embeddingsApiKeys)))
+      .replace(/\{\{embeddingsBaseUrl\}\}/g, escapeHtml(envSnapshot.embeddingsBaseUrl))
+      .replace(/\{\{embeddingsModel\}\}/g, escapeHtml(envSnapshot.embeddingsModel))
+      .replace(/\{\{rerankApiKeys\}\}/g, escapeHtml(maskApiKeys(envSnapshot.rerankApiKeys)))
+      .replace(/\{\{rerankBaseUrl\}\}/g, escapeHtml(envSnapshot.rerankBaseUrl))
+      .replace(/\{\{rerankModel\}\}/g, escapeHtml(envSnapshot.rerankModel))
+      .replace(/\{\{googleClientId\}\}/g, escapeHtml(envSnapshot.googleClientId))
       .replace(
         /\{\{googleClientSecret\}\}/g,
-        escapeHtml(maskApiKeys(process.env.GOOGLE_CLIENT_SECRET || '')),
+        escapeHtml(maskApiKeys(envSnapshot.googleClientSecret)),
       )
       .replace(/\{\{workspacePath\}\}/g, escapeHtml(workspacePath))
       .replace(
@@ -2892,15 +2901,16 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
     if (Object.keys(updates).length > 0) {
       updateEnvFile(updates);
       // Update current process env as well
-      Object.assign(process.env, updates);
+      updateRuntimeEnv(updates);
 
       // Hot reload Google Strategy if it was added or updated
-      if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
+      const updatedGoogleOAuth = getGoogleOAuthConfig();
+      if (updatedGoogleOAuth) {
         passport.use(
           new GoogleStrategy(
             {
-              clientID: process.env.GOOGLE_CLIENT_ID,
-              clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+              clientID: updatedGoogleOAuth.clientId,
+              clientSecret: updatedGoogleOAuth.clientSecret,
               callbackURL: '/auth/google/callback',
             },
             (_accessToken, _refreshToken, profile, done) => {
@@ -3010,8 +3020,8 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
     }
   });
 
-  // Public/Dashboard API Token Management Endpoints
-  app.post('/api/tokens', async (req: Request, res: Response) => {
+  // Authenticated API Token Management Endpoints (require Bearer token or admin/OAuth session)
+  app.post('/api/tokens', requireApiAuth, async (req: Request, res: Response) => {
     try {
       const { createToken } = await import('../auth/tokenManager.js');
       const { userId = 'developer', description, expiresInDays } = req.body || {};
@@ -3039,7 +3049,7 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
     }
   });
 
-  app.get('/api/tokens', async (req: Request, res: Response) => {
+  app.get('/api/tokens', requireApiAuth, async (req: Request, res: Response) => {
     try {
       const { listTokens } = await import('../auth/tokenManager.js');
       const userId = (req.query.userId as string) || 'developer';
@@ -3051,7 +3061,7 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
     }
   });
 
-  app.delete('/api/tokens/:tokenId', async (req: Request, res: Response) => {
+  app.delete('/api/tokens/:tokenId', requireApiAuth, async (req: Request, res: Response) => {
     try {
       const { revokeToken } = await import('../auth/tokenManager.js');
       const { tokenId } = req.params;

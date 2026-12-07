@@ -774,7 +774,8 @@ export class EmbeddingClient {
       'cacheBaseDir' in this.config
         ? (this.config as { cacheBaseDir?: string }).cacheBaseDir
         : undefined;
-    const cache = new EmbeddingCache(this.config.model, cacheBaseDir);
+    const spaceKey = `${this.config.dimensions}:${this.config.baseUrl}`;
+    const cache = new EmbeddingCache(this.config.model, cacheBaseDir, spaceKey);
     const { hits, misses } = await cache.getMany(preparedTexts);
 
     if (preparedTexts.length > 1) {

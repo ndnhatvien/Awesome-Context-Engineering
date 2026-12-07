@@ -68,6 +68,24 @@ function httpRequestHeadersOnly(
   });
 }
 
+// Helper: Đăng nhập admin và trả về Cookie header hợp lệ
+async function loginAsTestAdmin(port: number, password: string): Promise<string> {
+  const loginRes = await httpRequest(
+    {
+      hostname: TEST_HOST,
+      port,
+      path: '/admin/login',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    },
+    `password=${encodeURIComponent(password)}`,
+  );
+  const setCookie = loginRes.headers['set-cookie'] ?? [];
+  const sessionCookie = setCookie.find((c) => c.startsWith('ace_session='));
+  assert.ok(sessionCookie, 'Expected ace_session cookie from /admin/login');
+  return sessionCookie.split(';')[0];
+}
+
 // Run tests sequentially to avoid port conflicts
 describe('HTTP Server Tests', { concurrency: 1 }, () => {
   test('Health check endpoint trả về status ok', async () => {
@@ -151,17 +169,30 @@ describe('HTTP Server Tests', { concurrency: 1 }, () => {
     }
   });
 
-  test('context-canvas/list endpoint returns status ok for GET and POST', async () => {
+  test('context-canvas/list endpoint returns status ok for GET and POST (requires auth)', async () => {
+    const prevPwd = process.env.ACE_ADMIN_PASSWORD;
+    process.env.ACE_ADMIN_PASSWORD = 'test-http-admin-pass';
     const app = createHttpServerApp(TEST_HOST);
     const server = app.listen(TEST_PORT, TEST_HOST);
     await new Promise((resolve) => setTimeout(resolve, 200));
 
     try {
+      const unauthRes = await httpRequest({
+        hostname: TEST_HOST,
+        port: TEST_PORT,
+        path: '/context-canvas/list',
+        method: 'GET',
+      });
+      assert.equal(unauthRes.statusCode, 401);
+
+      const cookie = await loginAsTestAdmin(TEST_PORT, 'test-http-admin-pass');
+
       const getRes = await httpRequest({
         hostname: TEST_HOST,
         port: TEST_PORT,
         path: '/context-canvas/list',
         method: 'GET',
+        headers: { Cookie: cookie },
       });
       assert.equal(getRes.statusCode, 200);
       assert.equal(JSON.parse(getRes.body).status, 'ok');
@@ -171,26 +202,34 @@ describe('HTTP Server Tests', { concurrency: 1 }, () => {
         port: TEST_PORT,
         path: '/context-canvas/list/',
         method: 'POST',
+        headers: { Cookie: cookie },
       });
       assert.equal(postRes.statusCode, 200);
       assert.equal(JSON.parse(postRes.body).status, 'ok');
     } finally {
+      if (prevPwd === undefined) delete process.env.ACE_ADMIN_PASSWORD;
+      else process.env.ACE_ADMIN_PASSWORD = prevPwd;
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
   });
 
   test('search-external-sources endpoint returns status ok for GET and POST with trailing slash', async () => {
+    const prevPwd = process.env.ACE_ADMIN_PASSWORD;
+    process.env.ACE_ADMIN_PASSWORD = 'test-http-admin-pass';
     const app = createHttpServerApp(TEST_HOST);
     const server = app.listen(TEST_PORT, TEST_HOST);
     await new Promise((resolve) => setTimeout(resolve, 200));
 
     try {
+      const cookie = await loginAsTestAdmin(TEST_PORT, 'test-http-admin-pass');
+
       const getRes = await httpRequest({
         hostname: TEST_HOST,
         port: TEST_PORT,
         path: '/search-external-sources/',
         method: 'GET',
+        headers: { Cookie: cookie },
       });
       assert.equal(getRes.statusCode, 200);
       assert.equal(JSON.parse(getRes.body).status, 'ok');
@@ -200,22 +239,27 @@ describe('HTTP Server Tests', { concurrency: 1 }, () => {
         port: TEST_PORT,
         path: '/search-external-sources',
         method: 'POST',
+        headers: { Cookie: cookie },
       });
       assert.equal(postRes.statusCode, 200);
       assert.equal(JSON.parse(postRes.body).status, 'ok');
     } finally {
+      if (prevPwd === undefined) delete process.env.ACE_ADMIN_PASSWORD;
+      else process.env.ACE_ADMIN_PASSWORD = prevPwd;
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
   });
 
-  test('agents/codebase-retrieval endpoint validates parameters and rejects missing query', async () => {
+  test('agents/codebase-retrieval endpoint requires auth, validates parameters, and rejects missing query', async () => {
+    const prevPwd = process.env.ACE_ADMIN_PASSWORD;
+    process.env.ACE_ADMIN_PASSWORD = 'test-http-admin-pass';
     const app = createHttpServerApp(TEST_HOST);
     const server = app.listen(TEST_PORT, TEST_HOST);
     await new Promise((resolve) => setTimeout(resolve, 200));
 
     try {
-      const res = await httpRequest(
+      const unauthRes = await httpRequest(
         {
           hostname: TEST_HOST,
           port: TEST_PORT,
@@ -225,20 +269,51 @@ describe('HTTP Server Tests', { concurrency: 1 }, () => {
         },
         JSON.stringify({ repo_path: process.cwd() }),
       );
+      assert.equal(unauthRes.statusCode, 401);
+
+      const cookie = await loginAsTestAdmin(TEST_PORT, 'test-http-admin-pass');
+      const res = await httpRequest(
+        {
+          hostname: TEST_HOST,
+          port: TEST_PORT,
+          path: '/agents/codebase-retrieval',
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        },
+        JSON.stringify({ repo_path: process.cwd() }),
+      );
       assert.equal(res.statusCode, 400);
       const data = JSON.parse(res.body);
       assert.ok(data.message.includes('information_request'));
     } finally {
+      if (prevPwd === undefined) delete process.env.ACE_ADMIN_PASSWORD;
+      else process.env.ACE_ADMIN_PASSWORD = prevPwd;
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
   });
-  test('/api/tokens CRUD: tao token, lay danh sach va thu hoi token', async () => {
+  test('/api/tokens CRUD: rejects unauthenticated requests, creates, lists and revokes token when authenticated', async () => {
+    const prevPwd = process.env.ACE_ADMIN_PASSWORD;
+    process.env.ACE_ADMIN_PASSWORD = 'test-http-admin-pass';
     const app = createHttpServerApp(TEST_HOST);
     const server = app.listen(TEST_PORT, TEST_HOST);
     await new Promise((resolve) => setTimeout(resolve, 200));
 
     try {
+      const unauthRes = await httpRequest(
+        {
+          hostname: TEST_HOST,
+          port: TEST_PORT,
+          path: '/api/tokens',
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+        },
+        JSON.stringify({ userId: 'test-user' }),
+      );
+      assert.equal(unauthRes.statusCode, 401);
+
+      const cookie = await loginAsTestAdmin(TEST_PORT, 'test-http-admin-pass');
+
       // 1. POST /api/tokens
       const createRes = await httpRequest(
         {
@@ -246,7 +321,7 @@ describe('HTTP Server Tests', { concurrency: 1 }, () => {
           port: TEST_PORT,
           path: '/api/tokens',
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
         },
         JSON.stringify({
           userId: 'test-user',
@@ -268,6 +343,7 @@ describe('HTTP Server Tests', { concurrency: 1 }, () => {
         port: TEST_PORT,
         path: '/api/tokens?userId=test-user',
         method: 'GET',
+        headers: { Cookie: cookie },
       });
 
       assert.equal(listRes.statusCode, 200);
@@ -284,23 +360,30 @@ describe('HTTP Server Tests', { concurrency: 1 }, () => {
         port: TEST_PORT,
         path: `/api/tokens/${createData.tokenId}`,
         method: 'DELETE',
+        headers: { Cookie: cookie },
       });
 
       assert.equal(deleteRes.statusCode, 200);
       const deleteData = JSON.parse(deleteRes.body);
       assert.equal(deleteData.success, true);
     } finally {
+      if (prevPwd === undefined) delete process.env.ACE_ADMIN_PASSWORD;
+      else process.env.ACE_ADMIN_PASSWORD = prevPwd;
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
   });
 
   test('Group B Context Sync endpoints: /batch-upload, /checkpoint-blobs, /find-missing, /save-chat, /indexed-commits, /chat/exchanges/list', async () => {
+    const prevPwd = process.env.ACE_ADMIN_PASSWORD;
+    process.env.ACE_ADMIN_PASSWORD = 'test-http-admin-pass';
     const app = createHttpServerApp(TEST_HOST);
     const server = app.listen(TEST_PORT, TEST_HOST);
     await new Promise((resolve) => setTimeout(resolve, 200));
 
     try {
+      const cookie = await loginAsTestAdmin(TEST_PORT, 'test-http-admin-pass');
+
       // 1. /batch-upload
       const uploadRes = await httpRequest(
         {
@@ -308,7 +391,7 @@ describe('HTTP Server Tests', { concurrency: 1 }, () => {
           port: TEST_PORT,
           path: '/batch-upload',
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
         },
         JSON.stringify({ repo_path: 'default', blobs: [{ hash: 'h1', path: 'file1.ts' }] }),
       );
@@ -323,7 +406,7 @@ describe('HTTP Server Tests', { concurrency: 1 }, () => {
           port: TEST_PORT,
           path: '/checkpoint-blobs',
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
         },
         JSON.stringify({ checkpoint_id: 'chk_1', blobs: ['h1'] }),
       );
@@ -338,7 +421,7 @@ describe('HTTP Server Tests', { concurrency: 1 }, () => {
           port: TEST_PORT,
           path: '/find-missing',
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
         },
         JSON.stringify({ hashes: ['h1', 'h2'] }),
       );
@@ -353,7 +436,7 @@ describe('HTTP Server Tests', { concurrency: 1 }, () => {
           port: TEST_PORT,
           path: '/save-chat',
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
         },
         JSON.stringify({ session_id: 's1', messages: [{ role: 'user', content: 'test' }] }),
       );
@@ -367,6 +450,7 @@ describe('HTTP Server Tests', { concurrency: 1 }, () => {
         port: TEST_PORT,
         path: '/indexed-commits/get-latest-blobset?commit_hash=abc1234',
         method: 'GET',
+        headers: { Cookie: cookie },
       });
       assert.equal(commitGetRes.statusCode, 200);
       assert.equal(JSON.parse(commitGetRes.body).status, 'ok');
@@ -379,7 +463,7 @@ describe('HTTP Server Tests', { concurrency: 1 }, () => {
           port: TEST_PORT,
           path: '/indexed-commits/register-blobset',
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
         },
         JSON.stringify({ commit_hash: 'def5678', files: ['src/a.ts'] }),
       );
@@ -393,28 +477,36 @@ describe('HTTP Server Tests', { concurrency: 1 }, () => {
         port: TEST_PORT,
         path: '/chat/exchanges/list?session_id=s1',
         method: 'GET',
+        headers: { Cookie: cookie },
       });
       assert.equal(exchangesRes.statusCode, 200);
       assert.equal(JSON.parse(exchangesRes.body).status, 'ok');
       assert.equal(JSON.parse(exchangesRes.body).session_id, 's1');
     } finally {
+      if (prevPwd === undefined) delete process.env.ACE_ADMIN_PASSWORD;
+      else process.env.ACE_ADMIN_PASSWORD = prevPwd;
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
   });
 
   test('Group C Agents endpoints: /agents/list-remote-tools, /agents/check-tool-safety, /agents/revoke-tool-access, /agents/codebase-retrieval-raw', async () => {
+    const prevPwd = process.env.ACE_ADMIN_PASSWORD;
+    process.env.ACE_ADMIN_PASSWORD = 'test-http-admin-pass';
     const app = createHttpServerApp(TEST_HOST);
     const server = app.listen(TEST_PORT, TEST_HOST);
     await new Promise((resolve) => setTimeout(resolve, 200));
 
     try {
+      const cookie = await loginAsTestAdmin(TEST_PORT, 'test-http-admin-pass');
+
       // 1. /agents/list-remote-tools (GET)
       const toolsRes = await httpRequest({
         hostname: TEST_HOST,
         port: TEST_PORT,
         path: '/agents/list-remote-tools',
         method: 'GET',
+        headers: { Cookie: cookie },
       });
       assert.equal(toolsRes.statusCode, 200);
       const toolsData = JSON.parse(toolsRes.body);
@@ -429,7 +521,7 @@ describe('HTTP Server Tests', { concurrency: 1 }, () => {
           port: TEST_PORT,
           path: '/agents/check-tool-safety',
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
         },
         JSON.stringify({ tool_name: 'codebase-retrieval', parameters: { query: 'test' } }),
       );
@@ -443,7 +535,7 @@ describe('HTTP Server Tests', { concurrency: 1 }, () => {
           port: TEST_PORT,
           path: '/agents/revoke-tool-access',
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
         },
         JSON.stringify({ tool_name: 'test-tool', session_id: 'sess-1' }),
       );
@@ -457,12 +549,14 @@ describe('HTTP Server Tests', { concurrency: 1 }, () => {
           port: TEST_PORT,
           path: '/agents/codebase-retrieval-raw',
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
         },
         JSON.stringify({ repo_path: process.cwd() }),
       );
       assert.equal(rawRes.statusCode, 400); // Missing information_request
     } finally {
+      if (prevPwd === undefined) delete process.env.ACE_ADMIN_PASSWORD;
+      else process.env.ACE_ADMIN_PASSWORD = prevPwd;
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await new Promise((resolve) => setTimeout(resolve, 200));
     }

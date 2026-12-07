@@ -5,6 +5,7 @@
  */
 
 import type { NextFunction, Request, Response } from 'express';
+import { getAdminAuthConfig, verifySessionToken } from '../auth/adminAuth.js';
 import { verifyToken } from '../auth/tokenManager.js';
 import { getUserByToken, initUsersDb } from '../db/users.js';
 import { logger } from '../utils/logger.js';
@@ -77,7 +78,40 @@ export function verifyRequestAuth(req: Request): { userId: string; tokenId: stri
 }
 
 /**
- * Middleware to authenticate MCP requests
+ * Check whether request has a valid admin session cookie or Google OAuth session
+ */
+export function hasValidSessionAuth(req: Request): boolean {
+  const passportReq = req as Request & { isAuthenticated?: () => boolean };
+  if (passportReq.isAuthenticated?.()) {
+    return true;
+  }
+
+  const cookies = (req as Request & { cookies?: Record<string, string> }).cookies;
+  const sessionToken = cookies?.ace_session;
+  if (!sessionToken) {
+    return false;
+  }
+
+  const adminConfig = getAdminAuthConfig();
+  return Boolean(adminConfig.password && verifySessionToken(sessionToken, adminConfig.password));
+}
+
+const PROTECTED_PREFIXES = [
+  '/mcp',
+  '/agents',
+  '/api/tokens',
+  '/context-canvas',
+  '/search-external-sources',
+  '/batch-upload',
+  '/checkpoint-blobs',
+  '/find-missing',
+  '/save-chat',
+  '/indexed-commits',
+  '/chat/exchanges',
+];
+
+/**
+ * Middleware to authenticate MCP, Agent, Token, and Context Sync requests
  */
 export function authenticateMCP(req: Request, res: Response, next: NextFunction): void {
   const auth = verifyRequestAuth(req);
@@ -85,17 +119,41 @@ export function authenticateMCP(req: Request, res: Response, next: NextFunction)
     (req as AuthenticatedRequest).auth = auth;
   }
 
-  // Skip auth requirement for routes that are not under /mcp
-  if (!req.path.startsWith('/mcp')) {
+  const fullPath = `${req.baseUrl}${req.path}`;
+  const requiresAuth = PROTECTED_PREFIXES.some((prefix) => fullPath.startsWith(prefix));
+  if (!requiresAuth) {
     next();
     return;
   }
 
-  if (!auth) {
+  if (!auth && !hasValidSessionAuth(req)) {
     res.status(401).json({
       error: 'Unauthorized',
       message:
-        'Missing or invalid token. Provide via: Authorization: Bearer <token> header OR ?token=<token> query parameter',
+        'Missing or invalid token. Provide via: Authorization: Bearer <token> header, ?token=<token> query parameter, or admin session',
+    });
+    return;
+  }
+
+  next();
+}
+
+/**
+ * Middleware requiring either a valid Bearer/API token or an authenticated admin/OAuth session
+ */
+export function requireApiAuth(req: Request, res: Response, next: NextFunction): void {
+  let auth = (req as AuthenticatedRequest).auth;
+  if (!auth) {
+    auth = verifyRequestAuth(req) ?? undefined;
+    if (auth) {
+      (req as AuthenticatedRequest).auth = auth;
+    }
+  }
+
+  if (!auth && !hasValidSessionAuth(req)) {
+    res.status(401).json({
+      error: 'Unauthorized',
+      message: 'Authentication required',
     });
     return;
   }

@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import '../src/config.js';
+import { extractRequestOverrides } from '../src/cloud/overrides.js';
+import { runWithConfigOverrides } from '../src/config.js';
 import {
   handleAgentMemory,
   handleCodebaseImpact,
@@ -8,7 +10,6 @@ import {
   handleExpandChunk,
   handleGenerateCommitMessage,
 } from '../src/mcp/tools/index.js';
-import { applyRequestOverrides } from '../src/cloud/overrides.js';
 import { logger } from '../src/utils/logger.js';
 
 interface JsonRpcRequest {
@@ -185,15 +186,15 @@ export default async function handler(
         const toolName = params?.name;
         const toolArgs = params?.arguments ?? {};
 
-        // 允许从 Headers 或 Tool Arguments 动态覆盖 API Keys
-        applyRequestOverrides(req.headers, toolArgs);
+        // 在请求作用域内隔离动态覆盖的 API Keys，避免跨请求污染
+        const overrides = extractRequestOverrides(req.headers, toolArgs);
 
         let toolResult: { content: Array<{ type: 'text'; text: string }>; isError?: boolean };
 
         switch (toolName) {
           case 'codebase-retrieval':
-            toolResult = await handleCodebaseRetrieval(
-              toolArgs as Parameters<typeof handleCodebaseRetrieval>[0],
+            toolResult = await runWithConfigOverrides(overrides, () =>
+              handleCodebaseRetrieval(toolArgs as Parameters<typeof handleCodebaseRetrieval>[0]),
             );
             break;
           case 'expand-chunk':
@@ -207,8 +208,10 @@ export default async function handler(
             );
             break;
           case 'generate-commit-message':
-            toolResult = await handleGenerateCommitMessage(
-              toolArgs as Parameters<typeof handleGenerateCommitMessage>[0],
+            toolResult = await runWithConfigOverrides(overrides, () =>
+              handleGenerateCommitMessage(
+                toolArgs as Parameters<typeof handleGenerateCommitMessage>[0],
+              ),
             );
             break;
           case 'codebase-impact':

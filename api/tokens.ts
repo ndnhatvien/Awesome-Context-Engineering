@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import '../src/config.js';
+import { getAdminAuthConfig, verifyAdminPassword } from '../src/auth/adminAuth.js';
+import { verifyToken } from '../src/auth/tokenManager.js';
 
 interface CreateTokenBody {
   userId?: string;
@@ -47,6 +49,27 @@ export default async function handler(
   const pathTokenId = pathParts.length > 2 ? pathParts[2] : null;
 
   res.setHeader('Content-Type', 'application/json');
+
+  // Require admin Bearer token (ACE_ADMIN_PASSWORD) or valid existing API token
+  const authHeader = req.headers.authorization;
+  const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+  const adminPassword = getAdminAuthConfig().password;
+  let isAuthorized = Boolean(
+    bearerToken && adminPassword && verifyAdminPassword(bearerToken, adminPassword),
+  );
+  if (!isAuthorized && bearerToken) {
+    try {
+      isAuthorized = verifyToken(bearerToken).valid;
+    } catch {
+      isAuthorized = false;
+    }
+  }
+
+  if (!isAuthorized) {
+    res.statusCode = 401;
+    res.end(JSON.stringify({ error: 'Unauthorized', message: 'Valid Bearer token required' }));
+    return;
+  }
 
   // 1. POST: Create a new token
   if (req.method === 'POST') {

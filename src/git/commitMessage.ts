@@ -4,7 +4,7 @@
  * Inspired by NotepadAI's auto-commit-message feature
  */
 
-import { getRerankerClient } from '../api/reranker.js';
+import { getGitCommitLlmConfig } from '../config.js';
 import { logger } from '../utils/logger.js';
 import type { GitDiffResult } from './diff.js';
 import { getStagedDiff, truncateDiff } from './diff.js';
@@ -41,14 +41,8 @@ export async function generateCommitMessage(
   // Build prompt based on style
   const prompt = buildPrompt(diffResult, truncatedDiff, style);
 
-  // Generate using reranker API (which supports text generation)
-  // Note: This is a workaround - ideally we'd use a dedicated LLM endpoint
-  // But reranker can work for simple text generation tasks
+  // Generate using configured LLM (or reranker endpoint fallback)
   try {
-    const _rerankerClient = getRerankerClient();
-
-    // Use reranker's underlying API for generation
-    // This is hacky but works if the endpoint supports completion
     const message = await generateWithAPI(prompt, maxLength);
 
     // Format the message
@@ -118,11 +112,7 @@ Keep it under 72 characters for the first line.
  * TODO: Replace with proper LLM API call when available
  */
 async function generateWithAPI(prompt: string, maxLength: number): Promise<string> {
-  // This is a placeholder - actual implementation would call an LLM API
-  // For now, we'll use the reranker's base URL to attempt generation
-
-  const baseUrl = process.env.RERANK_BASE_URL?.replace('/rerank', '/chat/completions');
-  const apiKey = process.env.RERANK_API_KEYS?.split(',')[0];
+  const { baseUrl, apiKey, model } = getGitCommitLlmConfig();
 
   if (!baseUrl || !apiKey) {
     throw new Error('LLM API not configured');
@@ -135,7 +125,7 @@ async function generateWithAPI(prompt: string, maxLength: number): Promise<strin
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      model: 'Qwen/Qwen2.5-7B-Instruct', // SiliconFlow model
+      model,
       messages: [
         {
           role: 'user',

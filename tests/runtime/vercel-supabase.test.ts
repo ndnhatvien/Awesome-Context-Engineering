@@ -8,8 +8,8 @@ import healthHandler from '../../api/health.js';
 import mcpHandler from '../../api/mcp.js';
 import searchHandler from '../../api/search.js';
 import tokensHandler from '../../api/tokens.js';
-import { SupabaseClient } from '../../src/cloud/supabase/supabaseClient.js';
 import { SupabaseVectorStore } from '../../src/cloud/supabase/SupabaseVectorStore.js';
+import { SupabaseClient } from '../../src/cloud/supabase/supabaseClient.js';
 import { getSupabaseConfig, isSupabaseMode } from '../../src/config.js';
 import type { ChunkRecord } from '../../src/vectorStore/index.js';
 
@@ -18,6 +18,7 @@ function createMockReqRes(options: {
   method?: string;
   url?: string;
   body?: unknown;
+  headers?: Record<string, string>;
 }) {
   const req = new EventEmitter() as unknown as IncomingMessage & {
     method: string;
@@ -30,7 +31,7 @@ function createMockReqRes(options: {
   req.body = options.body;
   req.headers = { host: 'localhost', ...(options.headers || {}) };
 
-  let statusCode = 200;
+  const statusCode = 200;
   const headers: Record<string, string> = {};
   let responseData = '';
   let finished = false;
@@ -221,50 +222,72 @@ test('Vercel API: /api/search 参数校验与 405/400 保护', async () => {
   assert.equal(postRes.statusCode, 400);
 });
 
-test('Vercel API: /api/tokens 支持 OPTIONS, POST 创建, GET 列表与 DELETE 吊销', async () => {
-  // 1. OPTIONS CORS
-  const { req: optReq, res: optRes } = createMockReqRes({ method: 'OPTIONS' });
-  await tokensHandler(optReq, optRes);
-  assert.equal(optRes.statusCode, 204);
-  assert.equal(optRes.getHeader('access-control-allow-origin'), '*');
+test('Vercel API: /api/tokens 支持 OPTIONS, 拦截未授权请求, 授权后支持 POST 创建, GET 列表与 DELETE 吊销', async () => {
+  const prevPwd = process.env.ACE_ADMIN_PASSWORD;
+  process.env.ACE_ADMIN_PASSWORD = 'test-vercel-admin-pass';
 
-  // 2. POST create token
-  const { req: createReq, res: createRes } = createMockReqRes({
-    method: 'POST',
-    url: '/api/tokens',
-    body: {
-      userId: 'vercel-dev',
-      description: 'Vercel Deployment Key',
-      expiresInDays: 90,
-    },
-  });
-  await tokensHandler(createReq, createRes);
-  assert.equal(createRes.statusCode, 201);
-  assert.equal(createRes.json.success, true);
-  assert.ok(createRes.json.token.startsWith('ace_'));
-  assert.ok(createRes.json.tokenId);
-  assert.equal(createRes.json.userId, 'vercel-dev');
+  try {
+    // 1. OPTIONS CORS
+    const { req: optReq, res: optRes } = createMockReqRes({ method: 'OPTIONS' });
+    await tokensHandler(optReq, optRes);
+    assert.equal(optRes.statusCode, 204);
+    assert.equal(optRes.getHeader('access-control-allow-origin'), '*');
 
-  const createdId = createRes.json.tokenId;
+    // 1b. Reject unauthenticated request
+    const { req: unauthReq, res: unauthRes } = createMockReqRes({
+      method: 'POST',
+      url: '/api/tokens',
+      body: { userId: 'vercel-dev' },
+    });
+    await tokensHandler(unauthReq, unauthRes);
+    assert.equal(unauthRes.statusCode, 401);
 
-  // 3. GET list tokens
-  const { req: listReq, res: listRes } = createMockReqRes({
-    method: 'GET',
-    url: '/api/tokens?userId=vercel-dev',
-  });
-  await tokensHandler(listReq, listRes);
-  assert.equal(listRes.statusCode, 200);
-  assert.equal(listRes.json.success, true);
-  assert.ok(Array.isArray(listRes.json.tokens));
+    const authHeaders = { authorization: 'Bearer test-vercel-admin-pass' };
 
-  // 4. DELETE revoke token
-  const { req: delReq, res: delRes } = createMockReqRes({
-    method: 'DELETE',
-    url: `/api/tokens?id=${createdId}`,
-  });
-  await tokensHandler(delReq, delRes);
-  assert.equal(delRes.statusCode, 200);
-  assert.equal(delRes.json.success, true);
+    // 2. POST create token
+    const { req: createReq, res: createRes } = createMockReqRes({
+      method: 'POST',
+      url: '/api/tokens',
+      headers: authHeaders,
+      body: {
+        userId: 'vercel-dev',
+        description: 'Vercel Deployment Key',
+        expiresInDays: 90,
+      },
+    });
+    await tokensHandler(createReq, createRes);
+    assert.equal(createRes.statusCode, 201);
+    assert.equal(createRes.json.success, true);
+    assert.ok(createRes.json.token.startsWith('ace_'));
+    assert.ok(createRes.json.tokenId);
+    assert.equal(createRes.json.userId, 'vercel-dev');
+
+    const createdId = createRes.json.tokenId;
+
+    // 3. GET list tokens
+    const { req: listReq, res: listRes } = createMockReqRes({
+      method: 'GET',
+      url: '/api/tokens?userId=vercel-dev',
+      headers: authHeaders,
+    });
+    await tokensHandler(listReq, listRes);
+    assert.equal(listRes.statusCode, 200);
+    assert.equal(listRes.json.success, true);
+    assert.ok(Array.isArray(listRes.json.tokens));
+
+    // 4. DELETE revoke token
+    const { req: delReq, res: delRes } = createMockReqRes({
+      method: 'DELETE',
+      url: `/api/tokens?id=${createdId}`,
+      headers: authHeaders,
+    });
+    await tokensHandler(delReq, delRes);
+    assert.equal(delRes.statusCode, 200);
+    assert.equal(delRes.json.success, true);
+  } finally {
+    if (prevPwd === undefined) delete process.env.ACE_ADMIN_PASSWORD;
+    else process.env.ACE_ADMIN_PASSWORD = prevPwd;
+  }
 });
 
 // ===========================================
@@ -300,3 +323,50 @@ test('Request Overrides: 支持从 Headers 动态覆盖 Embedding & Reranker 凭
   assert.equal(process.env.RERANK_API_KEY, 'sk-dynamic-rerank-key');
 });
 
+test('Request Overrides: runWithConfigOverrides 并发隔离不污染 process.env', async () => {
+  const { runWithConfigOverrides, getEmbeddingConfig } = await import('../../src/config.js');
+  const { extractRequestOverrides } = await import('../../src/cloud/overrides.js');
+
+  const ovA = extractRequestOverrides({
+    'x-embeddings-api-key': 'sk-req-a',
+    'x-embeddings-base-url': 'https://a.example/v1',
+    'x-embeddings-model': 'model-a',
+  });
+  const ovB = extractRequestOverrides({
+    'x-embeddings-api-key': 'sk-req-b',
+    'x-embeddings-base-url': 'https://b.example/v1',
+    'x-embeddings-model': 'model-b',
+  });
+
+  const [cfgA, cfgB] = await Promise.all([
+    runWithConfigOverrides(ovA, async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      return getEmbeddingConfig();
+    }),
+    runWithConfigOverrides(ovB, async () => {
+      await new Promise((r) => setTimeout(r, 5));
+      return getEmbeddingConfig();
+    }),
+  ]);
+
+  assert.equal(cfgA.apiKey, 'sk-req-a');
+  assert.equal(cfgA.model, 'model-a');
+  assert.equal(cfgB.apiKey, 'sk-req-b');
+  assert.equal(cfgB.model, 'model-b');
+});
+
+test('AdminAuth: HMAC session token 不包含明文密码且拒绝篡改或未来时间戳', async () => {
+  const { generateSessionToken, verifySessionToken } = await import('../../src/auth/adminAuth.js');
+  const token = generateSessionToken('super-secret-pass');
+  assert.equal(token.includes('super-secret-pass'), false);
+  assert.equal(Buffer.from(token, 'utf8').toString('utf8').includes('super-secret-pass'), false);
+  assert.equal(verifySessionToken(token, 'super-secret-pass'), true);
+  assert.equal(verifySessionToken(token, 'wrong-pass'), false);
+  assert.equal(verifySessionToken(`${token}tampered`, 'super-secret-pass'), false);
+
+  const futureToken = generateSessionToken('super-secret-pass').replace(
+    /^\d+/,
+    String(Date.now() + 60_000),
+  );
+  assert.equal(verifySessionToken(futureToken, 'super-secret-pass'), false);
+});

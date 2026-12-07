@@ -2,10 +2,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
+import { getHomeDir } from '../config.js';
 
 // Get the user data directory from paths
 function getUsersDbPath(): string {
-  const home = process.env.HOME || process.env.USERPROFILE || '';
+  const home = getHomeDir();
   const dbDir = path.join(home, '.ace');
   if (!fs.existsSync(dbDir)) {
     fs.mkdirSync(dbDir, { recursive: true });

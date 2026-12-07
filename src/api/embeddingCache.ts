@@ -7,11 +7,13 @@ import { getDataBaseDir } from '../utils/paths.js';
 
 export class EmbeddingCache {
   private cacheDir: string;
+  private spaceKey: string;
   // biome-ignore lint/correctness/noUnusedPrivateClassMembers: used in constructor for path generation
   private model: string;
 
-  constructor(model: string, customBaseDir?: string) {
+  constructor(model: string, customBaseDir?: string, spaceKey?: string) {
     this.model = model;
+    this.spaceKey = spaceKey || '';
     const sanitizedModel = model.replace(/[^a-zA-Z0-9_-]/g, '_');
     const baseDir = customBaseDir || getDataBaseDir();
     this.cacheDir = path.join(baseDir, 'cache', 'embeddings', sanitizedModel);
@@ -23,7 +25,8 @@ export class EmbeddingCache {
   }
 
   private computeMd5(text: string): string {
-    return crypto.createHash('md5').update(text).digest('hex');
+    const input = this.spaceKey ? `${this.spaceKey}\0${text}` : text;
+    return crypto.createHash('md5').update(input).digest('hex');
   }
 
   /**

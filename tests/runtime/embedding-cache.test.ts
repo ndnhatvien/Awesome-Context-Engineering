@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import crypto from 'node:crypto';
 import { EmbeddingCache } from '../../src/api/embeddingCache.js';
 
 test('EmbeddingCache - set, get, and roundtrip values', async () => {
@@ -120,6 +120,31 @@ test('EmbeddingCache - purge old records', async () => {
     );
     assert.equal(checkResult.misses.length, 1, 'Stale item is missing');
     assert.equal(checkResult.misses[0].text, 'stale item');
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('EmbeddingCache - isolate entries by spaceKey (dimensions/baseUrl) while purge clears model dir', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cr-embed-cache-space-'));
+
+  try {
+    const cache1024 = new EmbeddingCache('shared-model', tempDir, '1024:https://a.example/v1');
+    const cache768 = new EmbeddingCache('shared-model', tempDir, '768:https://b.example/v1');
+    const vec1024 = [1.0, 2.0];
+    const vec768 = [3.0, 4.0];
+
+    await cache1024.putMany(['same text'], [vec1024]);
+    await cache768.putMany(['same text'], [vec768]);
+
+    const res1 = await cache1024.getMany(['same text']);
+    const res2 = await cache768.getMany(['same text']);
+    assert.deepEqual(res1.hits.get(0), vec1024);
+    assert.deepEqual(res2.hits.get(0), vec768);
+
+    // Purging via base model directory removes both space-isolated entries
+    const purgeResult = await new EmbeddingCache('shared-model', tempDir).purge();
+    assert.equal(purgeResult.deleted, 2);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
