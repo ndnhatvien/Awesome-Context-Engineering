@@ -34,6 +34,7 @@ const blockedSubnets: Array<[string, number, 'ipv4' | 'ipv6']> = [
   ['fe80::', 10, 'ipv6'],
   ['ff00::', 8, 'ipv6'],
 ];
+
 for (const [network, prefix, family] of blockedSubnets) {
   (family === 'ipv4' ? blockedIpv4Addresses : blockedIpv6Addresses).addSubnet(
     network,
@@ -75,9 +76,9 @@ export function isPublicAddress(address: string): boolean {
 }
 
 function hostIsAllowed(hostname: string, allowedHosts: string[]): boolean {
-  const host = hostname.toLowerCase().replace(/\\.$/, '');
+  const host = hostname.toLowerCase().replace(/\.$/, '');
   return allowedHosts.some((entry) => {
-    const normalized = entry.trim().toLowerCase().replace(/\\.$/, '');
+    const normalized = entry.trim().toLowerCase().replace(/\.$/, '');
     if (!normalized) return false;
     if (normalized.startsWith('*.')) {
       const suffix = normalized.slice(2);
@@ -88,14 +89,13 @@ function hostIsAllowed(hostname: string, allowedHosts: string[]): boolean {
 }
 
 /**
- * Validate a BYOK provider URL before accepting it into request-scoped config.
- * Restrict destinations to known providers or an explicit deployment allowlist,
- * then reject DNS answers containing any non-public address.
+ * Validate the URL policy and resolve its complete DNS answer set exactly once.
+ * The returned addresses are intended to be used by the outbound transport.
  */
-export async function validateOutboundProviderUrl(
+export async function resolveOutboundProviderUrl(
   value: string,
   options: UrlSafetyOptions = {},
-): Promise<string> {
+): Promise<{ url: string; hostname: string; addresses: ResolvedAddress[] }> {
   let parsed: URL;
   try {
     parsed = new URL(value);
@@ -104,11 +104,9 @@ export async function validateOutboundProviderUrl(
   }
 
   const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  const allowedHosts = [
-    ...DEFAULT_ALLOWED_HOSTS,
-    ...(options.allowedHosts ??
-      (process.env.ACE_ALLOWED_PROVIDER_HOSTS ?? '').split(',').filter(Boolean)),
-  ];
+  const configuredHosts = options.allowedHosts ??
+    (process.env.ACE_ALLOWED_PROVIDER_HOSTS ?? '').split(',').map((host) => host.trim()).filter(Boolean);
+  const allowedHosts = [...DEFAULT_ALLOWED_HOSTS, ...configuredHosts];
 
   if (
     parsed.protocol !== 'https:' ||
@@ -123,17 +121,25 @@ export async function validateOutboundProviderUrl(
     throw new Error('Invalid request URL');
   }
 
-  const lookup =
-    options.lookup ?? (async (host: string) => dnsLookup(host, { all: true, verbatim: true }));
+  const lookup = options.lookup ??
+    (async (host: string) => dnsLookup(host, { all: true, verbatim: true }));
   let addresses: ResolvedAddress[];
   try {
     addresses = await lookup(hostname);
   } catch {
     throw new Error('Invalid request URL');
   }
+
   if (addresses.length === 0 || addresses.some(({ address }) => !isPublicAddress(address))) {
     throw new Error('Invalid request URL');
   }
 
-  return value;
+  return { url: value, hostname, addresses };
+}
+
+export async function validateOutboundProviderUrl(
+  value: string,
+  options: UrlSafetyOptions = {},
+): Promise<string> {
+  return (await resolveOutboundProviderUrl(value, options)).url;
 }
