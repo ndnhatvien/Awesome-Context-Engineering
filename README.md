@@ -335,7 +335,7 @@ SUPABASE_SERVICE_ROLE_KEY=eyJh...
 
 ### Security Audit Logging Governance
 
-Protected Search, MCP, and token-management APIs emit versioned structured security events for authentication denials, authorization failures, rate-limit decisions, provider-URL validation failures, and token create/list/revoke operations. Events use a bounded allowlist: schema version, generated event ID, UTC timestamp, API surface, action, outcome, reason code, and an optional SHA-256 pseudonymous actor reference.
+Protected Search, MCP, and token-management APIs emit versioned structured security events for authentication denials, authorization failures, rate-limit decisions, provider-URL validation failures, and token create/list/revoke operations. Events use a bounded allowlist: schema version, generated event ID, UTC timestamp, API surface, action, outcome, reason code, and an optional keyed HMAC-SHA-256 pseudonymous actor reference. Set `ACE_AUDIT_ACTOR_HMAC_KEY` to a random secret of at least 32 characters to enable actor correlation; without it, actor references are omitted.
 
 Audit events deliberately exclude raw Bearer tokens, API keys, token IDs, request/response bodies, user-supplied descriptions, prompts, provider URLs, client IP addresses, and user-agent strings. Reason codes and route/action values are fixed enums rather than request-controlled strings. Tests verify that unexpected credential-like fields are not copied into the event.
 
