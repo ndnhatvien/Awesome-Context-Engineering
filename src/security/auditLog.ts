@@ -13,6 +13,7 @@ export type SecurityAuditAction =
 export type SecurityAuditOutcome = 'success' | 'denied' | 'throttled' | 'unavailable' | 'failure';
 export type SecurityAuditReason =
   | 'missing_or_invalid_credential'
+  | 'authentication_succeeded'
   | 'identity_mismatch'
   | 'rate_limit_exceeded'
   | 'rate_limiter_unavailable'
