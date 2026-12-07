@@ -7,6 +7,7 @@ import { runWithRequestConfig } from '../src/cloud/requestConfig.js';
 import { handleCodebaseRetrieval } from '../src/mcp/tools/codebaseRetrieval.js';
 import { logger } from '../src/utils/logger.js';
 import { checkRateLimit } from '../src/security/rateLimit.js';
+import { writeSecurityAuditEvent } from '../src/security/auditLog.js';
 
 async function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -47,7 +48,9 @@ export default async function handler(
     return;
   }
 
-  if (!verifyHeaderAuth(req as unknown as Request)) {
+  const auth = verifyHeaderAuth(req as unknown as Request);
+  if (!auth) {
+    writeSecurityAuditEvent({ surface: 'search_api', action: 'authentication', outcome: 'denied', reason: 'missing_or_invalid_credential' });
     res.statusCode = 401;
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Cache-Control', 'no-store');
@@ -55,9 +58,15 @@ export default async function handler(
     return;
   }
 
-  const auth = verifyHeaderAuth(req as unknown as Request);
   const rate = await checkRateLimit(auth!.userId, 'search');
   if (!rate.allowed) {
+    writeSecurityAuditEvent({
+      surface: 'search_api',
+      action: 'rate_limit',
+      outcome: rate.unavailable ? 'unavailable' : 'throttled',
+      reason: rate.unavailable ? 'rate_limiter_unavailable' : 'rate_limit_exceeded',
+      actorId: auth.userId,
+    });
     res.statusCode = rate.unavailable ? 503 : 429;
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Cache-Control', 'no-store');
@@ -79,7 +88,16 @@ export default async function handler(
       payload = raw ? JSON.parse(raw) : {};
     }
 
-    const requestOverrides = await applyRequestOverrides(req.headers, payload);
+    let requestOverrides;
+    try {
+      requestOverrides = await applyRequestOverrides(req.headers, payload);
+    } catch {
+      writeSecurityAuditEvent({ surface: 'search_api', action: 'request_validation', outcome: 'denied', reason: 'invalid_provider_url', actorId: auth.userId });
+      res.statusCode = 400;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ error: 'INVALID_PROVIDER_CONFIGURATION' }));
+      return;
+    }
 
     const query =
       (payload.information_request as string) ||
