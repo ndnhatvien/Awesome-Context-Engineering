@@ -17,7 +17,7 @@ export function setPinnedFetchTransportForTests(transport?: TestTransport): void
 type ResolvedAddress = { address: string; family: number };
 
 export function createPinnedLookup(address: ResolvedAddress): LookupFunction {
-  return ((hostname, options, callback) => {
+  return ((_hostname, options, callback) => {
     const done = callback as unknown as (...args: unknown[]) => void;
     if (
       typeof options === 'object' &&
