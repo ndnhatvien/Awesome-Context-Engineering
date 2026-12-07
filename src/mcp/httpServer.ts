@@ -34,7 +34,7 @@ import { createContextSyncRoutes } from './contextSyncRoutes.js';
 import { ADMIN_HTML_TEMPLATE, LOGIN_HTML_TEMPLATE } from './dashboardTemplates.js';
 import { executeWithProgressHeartbeat } from './progressHeartbeat.js';
 import { sessionManager } from './sessionManager.js';
-import { authenticateMCP, getAuthUser, requireApiAuth, requireAuth } from './sseAuth.js';
+import { authenticateMCP, getAuthUser, requireAuth, requireHeaderAuth } from './sseAuth.js';
 import {
   agentMemorySchema,
   codebaseImpactSchema,
@@ -1179,56 +1179,92 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
     }
   });
 
-  // Authenticated API Token Management Endpoints (require Bearer token or admin/OAuth session)
-  app.post('/api/tokens', requireApiAuth, async (req: Request, res: Response) => {
+  // Token-management APIs require a Bearer header, never a query-string token.
+  app.use('/api/tokens', (req: Request, res: Response, next) => {
+    if (!req.headers.authorization || !/^Bearer\s+\S+$/i.test(req.headers.authorization)) {
+      return res.status(401).json({ error: 'Unauthorized', message: 'Bearer token required' });
+    }
+    // Discard any identity populated by earlier middleware from a query parameter.
+    (req as Request & { auth?: unknown }).auth = undefined;
+    return requireAuth(req, res, next);
+  });
+
+  // User-scoped API token management endpoints.
+  app.post('/api/tokens', requireAuth, async (req: Request, res: Response) => {
+    const auth = getAuthUser(req);
+    if (!auth) return res.status(401).json({ error: 'Unauthorized' });
+
+    const { userId, description, expiresInDays } = req.body || {};
+    if (userId !== undefined && userId !== auth.userId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    if (
+      description !== undefined &&
+      (typeof description !== 'string' || description.trim().length > 200)
+    ) {
+      return res.status(400).json({ error: 'Invalid description' });
+    }
+    if (
+      expiresInDays !== undefined &&
+      (!Number.isInteger(Number(expiresInDays)) ||
+        Number(expiresInDays) < 1 ||
+        Number(expiresInDays) > 365)
+    ) {
+      return res.status(400).json({ error: 'expiresInDays must be an integer from 1 to 365' });
+    }
     try {
       const { createToken } = await import('../auth/tokenManager.js');
-      const { userId = 'developer', description, expiresInDays } = req.body || {};
-
+      const createdAt = Date.now();
       const result = createToken({
-        userId: String(userId),
-        description: description ? String(description) : undefined,
-        expiresInDays: expiresInDays ? parseInt(String(expiresInDays), 10) : undefined,
+        userId: auth.userId,
+        description: typeof description === 'string' ? description.trim() : undefined,
+        expiresInDays: expiresInDays === undefined ? undefined : Number(expiresInDays),
       });
-
-      res.status(201).json({
+      return res.status(201).json({
         success: true,
         token: result.token,
         tokenId: result.id,
-        userId: String(userId),
-        description: description || undefined,
-        createdAt: Date.now(),
-        expiresAt: expiresInDays
-          ? Date.now() + parseInt(String(expiresInDays), 10) * 86400000
-          : null,
+        userId: auth.userId,
+        createdAt,
+        expiresAt:
+          expiresInDays === undefined ? null : createdAt + Number(expiresInDays) * 86400000,
       });
     } catch (err) {
-      logger.error({ error: (err as Error).message }, 'Failed to create token');
-      res.status(500).json({ error: (err as Error).message || 'Failed to create token' });
+      logger.error({ error: (err as Error).message }, 'Failed to create API token');
+      return res.status(500).json({ error: 'Token creation failed' });
     }
   });
 
-  app.get('/api/tokens', requireApiAuth, async (req: Request, res: Response) => {
+  app.get('/api/tokens', requireAuth, async (req: Request, res: Response) => {
+    const auth = getAuthUser(req);
+    if (!auth) return res.status(401).json({ error: 'Unauthorized' });
+    if (req.query.userId !== undefined && req.query.userId !== auth.userId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
     try {
       const { listTokens } = await import('../auth/tokenManager.js');
-      const userId = (req.query.userId as string) || 'developer';
-      const tokens = listTokens(userId);
-      res.json({ success: true, tokens });
+      const tokens = listTokens(auth.userId);
+      return res.json({ success: true, tokens });
     } catch (err) {
-      logger.error({ error: (err as Error).message }, 'Failed to list tokens');
-      res.status(500).json({ error: (err as Error).message || 'Failed to list tokens' });
+      logger.error({ error: (err as Error).message }, 'Failed to list API tokens');
+      return res.status(500).json({ error: 'Token listing failed' });
     }
   });
 
-  app.delete('/api/tokens/:tokenId', requireApiAuth, async (req: Request, res: Response) => {
+  app.delete('/api/tokens/:tokenId', requireAuth, async (req: Request, res: Response) => {
+    const auth = getAuthUser(req);
+    if (!auth) return res.status(401).json({ error: 'Unauthorized' });
+    const tokenId = req.params.tokenId as string;
+    if (!/^[a-f0-9]{32}$/i.test(tokenId)) {
+      return res.status(400).json({ error: 'Invalid token ID' });
+    }
     try {
       const { revokeToken } = await import('../auth/tokenManager.js');
-      const { tokenId } = req.params;
-      const success = revokeToken(tokenId as string);
-      res.json({ success });
+      const success = revokeToken(tokenId, auth.userId);
+      return res.json({ success });
     } catch (err) {
-      logger.error({ error: (err as Error).message }, 'Failed to revoke token');
-      res.status(500).json({ error: (err as Error).message || 'Failed to revoke token' });
+      logger.error({ error: (err as Error).message }, 'Failed to revoke API token');
+      return res.status(500).json({ error: 'Token revocation failed' });
     }
   });
 
@@ -1366,7 +1402,7 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
   /**
    * GET /mcp/stats - Session statistics (authenticated)
    */
-  app.get('/mcp/stats', requireAuth, (_req: Request, res: Response) => {
+  app.get('/mcp/stats', requireHeaderAuth, (_req: Request, res: Response) => {
     const stats = sessionManager.getStats();
     res.json(stats);
   });
@@ -1374,7 +1410,7 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
   /**
    * POST /mcp - MCP JSON-RPC endpoint (authenticated)
    */
-  app.post('/mcp', requireAuth, async (req: Request, res: Response) => {
+  app.post('/mcp', requireHeaderAuth, async (req: Request, res: Response) => {
     try {
       // Update session activity if sessionId provided
       const sessionId = req.headers['x-session-id'] as string;
@@ -1482,7 +1518,7 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
           return res.json({
             jsonrpc: '2.0',
             result: {
-              content: [{ type: 'text', text: `Error: ${error.message}` }],
+              content: [{ type: 'text', text: 'Internal error' }],
               isError: true,
             },
             id,
@@ -1503,7 +1539,7 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
       );
       return res.status(500).json({
         jsonrpc: '2.0',
-        error: { code: -32000, message: 'Internal server error', data: (err as Error).message },
+        error: { code: -32000, message: 'Internal server error' },
         id: null,
       });
     }

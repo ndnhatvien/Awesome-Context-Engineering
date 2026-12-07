@@ -97,6 +97,14 @@ Chi tiết từng bước có tại [docs/DEPLOYMENT_VERCEL_SUPABASE.md](docs/DE
    ```env
    SUPABASE_URL=https://your-project.supabase.co
    SUPABASE_SERVICE_ROLE_KEY=eyJh...
+
+   # Required for protected serverless APIs (/api/search, /api/mcp POST, /api/tokens)
+   # Create an Upstash Redis database and configure its REST credentials.
+   UPSTASH_REDIS_REST_URL=https://your-database.upstash.io
+   UPSTASH_REDIS_REST_TOKEN=your-upstash-rest-token
+
+# Optional: explicitly allow additional custom HTTPS provider hostnames (comma-separated)
+ACE_ALLOWED_PROVIDER_HOSTS=embeddings.example.com,reranker.example.com
    ```
    *(Các biến `EMBEDDINGS_*` và `RERANK_*` có thể điền trước hoặc cấu hình sau trong Dashboard / BYOK Settings).*
 3. Nhấn **Deploy**.
@@ -330,6 +338,22 @@ SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=eyJh...
 ```
 
+### Security Audit Logging Governance
+
+Protected Search, MCP, and token-management APIs emit versioned structured security events for authentication denials, authorization failures, rate-limit decisions, provider-URL validation failures, and token create/list/revoke operations. Events use a bounded allowlist: schema version, generated event ID, UTC timestamp, API surface, action, outcome, reason code, and an optional keyed HMAC-SHA-256 pseudonymous actor reference. Set `ACE_AUDIT_ACTOR_HMAC_KEY` to a random secret of at least 32 characters to enable actor correlation; without it, actor references are omitted.
+
+Audit events deliberately exclude raw Bearer tokens, API keys, token IDs, request/response bodies, user-supplied descriptions, prompts, provider URLs, client IP addresses, and user-agent strings. Reason codes and route/action values are fixed enums rather than request-controlled strings. Tests verify that unexpected credential-like fields are not copied into the event.
+
+**Persistence and integrity:** when `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are configured, audit events are appended through the `append_security_audit_event` PostgreSQL RPC. The migration `supabase/migrations/20261207_security_audit_ledger.sql` creates an append-only ledger, a transactionally locked chain head, SHA-256 hash chaining, and `verify_security_audit_chain` integrity verification. Direct table access is revoked from `PUBLIC`, `anon`, and `authenticated`; only the service role can execute the RPCs. The application never writes audit rows directly. Configure `ACE_AUDIT_PERSISTENCE_REQUIRED=true` to make missing persistence configuration observable as a persistence error (the request decision remains unchanged). **Operational limitation:** the application deliberately treats audit persistence as best-effort telemetry so an audit outage does not silently rewrite an authentication decision. A successful append RPC is durable in PostgreSQL, but hash chaining alone is not protection against a privileged database administrator rewriting both data and chain metadata. For stronger assurance, export signed checkpoints to an independently administered immutable/WORM destination, restrict service-role access, configure backups/retention, and monitor persistence failures. Run the verification RPC regularly; it checks sequence continuity, previous hashes, entry hashes, and the chain head.
+
+### SSRF Protection for BYOK Provider URLs
+
+Request-supplied Embedding, Reranker, and Supabase URLs must use HTTPS, must not include credentials/query/fragment or non-standard ports, and must match a built-in provider hostname or an explicit `ACE_ALLOWED_PROVIDER_HOSTS` deployment allowlist. Hostnames are resolved before accepting the override; the request is rejected if DNS fails, returns no addresses, or any returned address is private, loopback, link-local, multicast, reserved, or otherwise special-use. IP-literal destinations are rejected. Custom self-hosted providers must be explicitly allowlisted by the deployment operator. The allowlist is exact-host by default; use `*.example.com` only when the operator intentionally trusts that entire subdomain namespace. This validation is defense in depth, not a substitute for network egress controls or DNS pinning at the outbound HTTP transport; production deployments should additionally restrict egress to approved provider destinations.
+
+### Rate Limiting & Abuse Protection
+
+Protected serverless endpoints use a shared Upstash Redis REST counter with an atomic Lua fixed-window operation. Configure `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in the deployment environment. Requests are partitioned by authenticated user and endpoint class; raw bearer credentials are never used as Redis keys. Defaults: Search 30/minute, MCP POST 60/minute, Token API 10/minute. Exceeded requests receive HTTP `429` and `Retry-After`. If Redis is missing or unavailable, protected requests fail closed with HTTP `503`; configure Redis before deploying these endpoints. Public MCP GET discovery and CORS preflight are not charged to authenticated request buckets.
+
 ### Embedding Configuration
 ```env
 # Multi-key rotation (khuyến nghị)
@@ -468,3 +492,29 @@ Built with TypeScript, Tree-sitter, LanceDB, and Model Context Protocol.
 ---
 
 **Created with ❤️ by Awesome Context Engineering team**
+
+### Phase 1 — Audit Ledger Operations & Governance
+
+Apply migrations in order: `20261207_security_audit_ledger.sql`, `20261208_security_audit_idempotency.sql`, then `20261209_security_audit_governance.sql`. The primary ledger is append-only. The default policy retains source records for at least 365 days and expects archival after 90 days; **no automatic deletion is implemented**. Retention-policy changes require a reviewed migration. Archive receipts record only an opaque destination reference; never store credentials or signed URLs there.
+
+Export uses `exportSecurityAuditEvents({ afterSequenceId, throughSequenceId, limit })` with a hard maximum page size of 500. Pin `throughSequenceId` on the first page and reuse it on later pages; advance the cursor only after the destination durably accepts a page. Exports contain security events and chain hashes, so treat them as restricted security data. The export RPC is service-role-only and has no ordinary-user HTTP route.
+
+Signed checkpoints use a separate HMAC key, independent of actor pseudonymization:
+
+```env
+ACE_AUDIT_CHECKPOINT_HMAC_KEY=<random-secret-at-least-32-characters>
+ACE_AUDIT_CHECKPOINT_KEY_ID=checkpoint-key-v1
+```
+
+Call `createAndPersistSecurityAuditCheckpoint()` only after a successful full-chain verification. Export each checkpoint to an independently administered immutable destination; storing the signature only in the same Supabase project does not provide independent tamper resistance. Keep old verification keys available for checkpoints signed by them and rotate by changing the key ID. Never log or commit signing keys.
+
+`monitorSecurityAuditIntegrity(onAlert)` reports invalid-chain and verifier-unavailable conditions using fixed alert types/reasons. A deployment scheduler/monitoring system must invoke it periodically and deliver alerts with its own retry/dead-letter controls; this repository does not claim to provision a scheduler or external alert channel. Direct table access is revoked from application roles including service_role; SECURITY DEFINER RPCs are the only application interface. PostgreSQL triggers prevent row mutation and ledger truncation, but cannot protect against a privileged database owner or infrastructure administrator.
+
+Before production: apply all migrations; set Supabase service-role credentials and the two distinct HMAC secrets; schedule verification/checkpoint export; configure independent encrypted archive storage and backups; test restore and checkpoint verification; alert on persistence/verification failures. Do not enable `ACE_AUDIT_PERSISTENCE_REQUIRED=true` until migrations and service credentials are confirmed in the target environment.
+
+
+### Phase 2 — Runtime Request Boundary Hardening
+
+The serverless Search and MCP POST handlers parse request bodies through a shared bounded JSON parser. The maximum decoded JSON body is 1 MiB for both streamed and framework-preparsed bodies. The parser rejects oversized `Content-Length` before buffering, enforces the same byte ceiling while streaming (including chunked requests), rejects malformed JSON and non-object roots, and returns stable 413/400 errors without echoing request content. MCP additionally validates the JSON-RPC 2.0 envelope before dispatch. The token endpoint retains its stricter 16 KiB body limit.
+
+The limit is an application-level guard; configure the hosting platform's request/body limits as an additional outer boundary. Do not raise this ceiling without reviewing memory pressure and tool argument limits. This phase currently hardens Search/MCP request parsing; it does not yet solve DNS rebinding in outbound provider connections or replace platform-level egress controls.

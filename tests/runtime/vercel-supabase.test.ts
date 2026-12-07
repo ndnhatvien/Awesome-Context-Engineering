@@ -8,10 +8,27 @@ import healthHandler from '../../api/health.js';
 import mcpHandler from '../../api/mcp.js';
 import searchHandler from '../../api/search.js';
 import tokensHandler from '../../api/tokens.js';
+import { createToken } from '../../src/auth/tokenManager.js';
 import { SupabaseVectorStore } from '../../src/cloud/supabase/SupabaseVectorStore.js';
 import { SupabaseClient } from '../../src/cloud/supabase/supabaseClient.js';
 import { getSupabaseConfig, isSupabaseMode } from '../../src/config.js';
 import type { ChunkRecord } from '../../src/vectorStore/index.js';
+
+// Serverless API tests use a deterministic shared-store stub; production never bypasses Redis.
+process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
+process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
+const originalFetch = globalThis.fetch;
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = String(input);
+  if (url.startsWith('https://redis.test/eval/')) {
+    return new Response(JSON.stringify({ result: [1, 60] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+  return originalFetch(input, init);
+}) as typeof fetch;
+
 
 // Helper to simulate IncomingMessage and ServerResponse for serverless handlers
 function createMockReqRes(options: {
@@ -174,7 +191,9 @@ test('Vercel API: Group B & Group C context sync and agent tools routes', async 
   for (const route of routes) {
     const { req, res } = createMockReqRes({ method: 'GET', url: route });
     await healthHandler(req, res);
-    assert.equal(res.statusCode, 200, `Expected 200 for route ${route}`);
+    assert.equal(res.statusCode, 501, `Expected explicit not-implemented response for ${route}`);
+    assert.equal(res.json.error, 'NOT_IMPLEMENTED');
+    assert.equal(res.json.route, route);
   }
 });
 
@@ -195,13 +214,18 @@ test('Vercel API: /api/mcp 支持 OPTIONS 与 GET 工具发现', async () => {
 });
 
 test('Vercel API: /api/mcp 处理 JSON-RPC 2.0 tools/list 请求', async () => {
+  const authToken = createToken({ userId: 'mcp-test-user' }).token;
   const rpcPayload = {
     jsonrpc: '2.0',
     id: 42,
     method: 'tools/list',
   };
 
-  const { req, res } = createMockReqRes({ method: 'POST', body: rpcPayload });
+  const { req, res } = createMockReqRes({
+    method: 'POST',
+    body: rpcPayload,
+    headers: { authorization: `Bearer ${authToken}` },
+  });
   await mcpHandler(req, res);
 
   assert.equal(res.statusCode, 200);
@@ -216,78 +240,105 @@ test('Vercel API: /api/search 参数校验与 405/400 保护', async () => {
   await searchHandler(getReq, getRes);
   assert.equal(getRes.statusCode, 405);
 
-  // Reject missing query
-  const { req: postReq, res: postRes } = createMockReqRes({ method: 'POST', body: {} });
+  // Authenticated requests still validate the required query.
+  const authToken = createToken({ userId: 'search-test-user' }).token;
+  const { req: postReq, res: postRes } = createMockReqRes({
+    method: 'POST',
+    body: {},
+    headers: { authorization: `Bearer ${authToken}` },
+  });
   await searchHandler(postReq, postRes);
   assert.equal(postRes.statusCode, 400);
 });
 
 test('Vercel API: /api/tokens 支持 OPTIONS, 拦截未授权请求, 授权后支持 POST 创建, GET 列表与 DELETE 吊销', async () => {
-  const prevPwd = process.env.ACE_ADMIN_PASSWORD;
-  process.env.ACE_ADMIN_PASSWORD = 'test-vercel-admin-pass';
+  const authToken = createToken({ userId: 'vercel-dev' }).token;
+  const authorization = { authorization: `Bearer ${authToken}` };
 
-  try {
-    // 1. OPTIONS CORS
-    const { req: optReq, res: optRes } = createMockReqRes({ method: 'OPTIONS' });
-    await tokensHandler(optReq, optRes);
-    assert.equal(optRes.statusCode, 204);
-    assert.equal(optRes.getHeader('access-control-allow-origin'), '*');
+  // 1. OPTIONS CORS
+  const { req: optReq, res: optRes } = createMockReqRes({ method: 'OPTIONS' });
+  await tokensHandler(optReq, optRes);
+  assert.equal(optRes.statusCode, 204);
+  assert.equal(optRes.getHeader('access-control-allow-origin'), '*');
 
-    // 1b. Reject unauthenticated request
-    const { req: unauthReq, res: unauthRes } = createMockReqRes({
-      method: 'POST',
-      url: '/api/tokens',
-      body: { userId: 'vercel-dev' },
-    });
-    await tokensHandler(unauthReq, unauthRes);
-    assert.equal(unauthRes.statusCode, 401);
+  // 1b. Reject unauthenticated request
+  const { req: unauthReq, res: unauthRes } = createMockReqRes({
+    method: 'POST',
+    url: '/api/tokens',
+    body: { userId: 'vercel-dev' },
+  });
+  await tokensHandler(unauthReq, unauthRes);
+  assert.equal(unauthRes.statusCode, 401);
 
-    const authHeaders = { authorization: 'Bearer test-vercel-admin-pass' };
+  // 2. POST create token
+  const { req: createReq, res: createRes } = createMockReqRes({
+    method: 'POST',
+    url: '/api/tokens',
+    headers: authorization,
+    body: {
+      userId: 'vercel-dev',
+      description: 'Vercel Deployment Key',
+      expiresInDays: 90,
+    },
+  });
+  await tokensHandler(createReq, createRes);
+  assert.equal(createRes.statusCode, 201);
+  assert.equal(createRes.json.success, true);
+  assert.ok(createRes.json.token.startsWith('ace_'));
+  assert.ok(createRes.json.tokenId);
+  assert.equal(createRes.json.userId, 'vercel-dev');
 
-    // 2. POST create token
-    const { req: createReq, res: createRes } = createMockReqRes({
-      method: 'POST',
-      url: '/api/tokens',
-      headers: authHeaders,
-      body: {
-        userId: 'vercel-dev',
-        description: 'Vercel Deployment Key',
-        expiresInDays: 90,
-      },
-    });
-    await tokensHandler(createReq, createRes);
-    assert.equal(createRes.statusCode, 201);
-    assert.equal(createRes.json.success, true);
-    assert.ok(createRes.json.token.startsWith('ace_'));
-    assert.ok(createRes.json.tokenId);
-    assert.equal(createRes.json.userId, 'vercel-dev');
+  const createdId = createRes.json.tokenId;
 
-    const createdId = createRes.json.tokenId;
+  // 3. GET list tokens
+  const { req: listReq, res: listRes } = createMockReqRes({
+    method: 'GET',
+    url: '/api/tokens?userId=vercel-dev',
+    headers: authorization,
+  });
+  await tokensHandler(listReq, listRes);
+  assert.equal(listRes.statusCode, 200);
+  assert.equal(listRes.json.success, true);
+  assert.ok(Array.isArray(listRes.json.tokens));
 
-    // 3. GET list tokens
-    const { req: listReq, res: listRes } = createMockReqRes({
-      method: 'GET',
-      url: '/api/tokens?userId=vercel-dev',
-      headers: authHeaders,
-    });
-    await tokensHandler(listReq, listRes);
-    assert.equal(listRes.statusCode, 200);
-    assert.equal(listRes.json.success, true);
-    assert.ok(Array.isArray(listRes.json.tokens));
+  // 4. DELETE revoke token
+  const { req: delReq, res: delRes } = createMockReqRes({
+    method: 'DELETE',
+    url: `/api/tokens?id=${createdId}`,
+    headers: authorization,
+  });
+  await tokensHandler(delReq, delRes);
+  assert.equal(delRes.statusCode, 200);
+  assert.equal(delRes.json.success, true);
 
-    // 4. DELETE revoke token
-    const { req: delReq, res: delRes } = createMockReqRes({
-      method: 'DELETE',
-      url: `/api/tokens?id=${createdId}`,
-      headers: authHeaders,
-    });
-    await tokensHandler(delReq, delRes);
-    assert.equal(delRes.statusCode, 200);
-    assert.equal(delRes.json.success, true);
-  } finally {
-    if (prevPwd === undefined) delete process.env.ACE_ADMIN_PASSWORD;
-    else process.env.ACE_ADMIN_PASSWORD = prevPwd;
-  }
+  // Cross-user token creation/listing must be denied.
+  const { req: foreignCreateReq, res: foreignCreateRes } = createMockReqRes({
+    method: 'POST',
+    url: '/api/tokens',
+    headers: authorization,
+    body: { userId: 'another-user', description: 'must not be created' },
+  });
+  await tokensHandler(foreignCreateReq, foreignCreateRes);
+  assert.equal(foreignCreateRes.statusCode, 403);
+
+  const { req: foreignListReq, res: foreignListRes } = createMockReqRes({
+    method: 'GET',
+    url: '/api/tokens?userId=another-user',
+    headers: authorization,
+  });
+  await tokensHandler(foreignListReq, foreignListRes);
+  assert.equal(foreignListRes.statusCode, 403);
+
+  // A user cannot revoke another user's token even if its ID is known.
+  const foreignToken = createToken({ userId: 'another-user' });
+  const { req: foreignDeleteReq, res: foreignDeleteRes } = createMockReqRes({
+    method: 'DELETE',
+    url: `/api/tokens/${foreignToken.id}`,
+    headers: authorization,
+  });
+  await tokensHandler(foreignDeleteReq, foreignDeleteRes);
+  assert.equal(foreignDeleteRes.statusCode, 200);
+  assert.equal(foreignDeleteRes.json.success, false);
 });
 
 // ===========================================
@@ -316,11 +367,23 @@ test('Request Overrides: 支持从 Headers 动态覆盖 Embedding & Reranker 凭
     'x-rerank-api-key': 'sk-dynamic-rerank-key',
   };
 
-  applyRequestOverrides(customHeaders);
+  const { runWithRequestConfig } = await import('../../src/cloud/requestConfig.js');
+  const { getRuntimeConfigValue } = await import('../../src/cloud/requestConfig.js');
+  const overrides = await applyRequestOverrides(customHeaders, undefined, {
+    allowedHosts: ['custom-embedding.api'],
+    lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+  });
+  const previousEmbeddingKey = process.env.EMBEDDINGS_API_KEY;
 
-  assert.equal(process.env.EMBEDDINGS_API_KEY, 'sk-dynamic-embedding-key');
-  assert.equal(process.env.EMBEDDINGS_BASE_URL, 'https://custom-embedding.api/v1');
-  assert.equal(process.env.RERANK_API_KEY, 'sk-dynamic-rerank-key');
+  assert.equal(process.env.EMBEDDINGS_API_KEY, previousEmbeddingKey);
+  await runWithRequestConfig(overrides, async () => {
+    assert.equal(getRuntimeConfigValue('EMBEDDINGS_API_KEY'), 'sk-dynamic-embedding-key');
+    assert.equal(
+      getRuntimeConfigValue('EMBEDDINGS_BASE_URL'),
+      'https://custom-embedding.api/v1',
+    );
+    assert.equal(getRuntimeConfigValue('RERANK_API_KEY'), 'sk-dynamic-rerank-key');
+  });
 });
 
 test('Request Overrides: runWithConfigOverrides 并发隔离不污染 process.env', async () => {

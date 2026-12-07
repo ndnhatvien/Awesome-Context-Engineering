@@ -14,6 +14,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import dotenv from 'dotenv';
+import { getRuntimeConfigValue } from './cloud/requestConfig.js';
 import {
   DEFAULT_LOCAL_MODEL_ID,
   getLocalModelDefinition,
@@ -328,7 +329,7 @@ function getEnvValue(name: keyof ConfigOverrides | string): string | undefined {
   if (store && Object.hasOwn(store, name)) {
     return store[name as keyof ConfigOverrides];
   }
-  return process.env[name];
+  return getRuntimeConfigValue(name);
 }
 
 /**
@@ -346,8 +347,8 @@ function resolveApiKeys(singleKeyEnvName: string, multiKeyEnvName: string): stri
     return [...new Set(overrideMerged)];
   }
 
-  const parsedMultiKeys = parseApiKeys(process.env[multiKeyEnvName]);
-  const singleKey = normalizeApiKey(process.env[singleKeyEnvName]);
+  const parsedMultiKeys = parseApiKeys(getRuntimeConfigValue(multiKeyEnvName));
+  const singleKey = normalizeApiKey(getRuntimeConfigValue(singleKeyEnvName));
 
   const merged = [...parsedMultiKeys];
   if (singleKey) {
@@ -370,7 +371,7 @@ function parsePerKeyNumberList(value: string | undefined): number[] {
 
 export function getAceProfile(): AceProfile {
   return resolveProfile<AceProfile>(
-    process.env.ACE_PROFILE ?? process.env.CODE_RECALL_PROFILE,
+    getRuntimeConfigValue('ACE_PROFILE') ?? getRuntimeConfigValue('CODE_RECALL_PROFILE'),
     ['quality', 'balanced', 'performance'],
     'balanced',
   );
@@ -521,7 +522,7 @@ export function getEmbeddingConfig(): EmbeddingConfig {
   const baseUrl = getEnvValue('EMBEDDINGS_BASE_URL');
   const model = getEnvValue('EMBEDDINGS_MODEL');
   const rateProfile = resolveProfile<EmbeddingRateProfile>(
-    process.env.EMBEDDINGS_RATE_PROFILE,
+    getEnvValue('EMBEDDINGS_RATE_PROFILE'),
     ['safe', 'balanced', 'fast', 'local'],
     'balanced',
   );
@@ -529,7 +530,7 @@ export function getEmbeddingConfig(): EmbeddingConfig {
   const rateDefaults = RATE_PROFILE_DEFAULTS[rateProfile];
   const chunking = getChunkingConfig();
   const maxConcurrency = parseInt(
-    process.env.EMBEDDINGS_MAX_CONCURRENCY || String(rateDefaults.maxConcurrency),
+    getRuntimeConfigValue('EMBEDDINGS_MAX_CONCURRENCY') || String(rateDefaults.maxConcurrency),
     10,
   );
 
@@ -544,21 +545,27 @@ export function getEmbeddingConfig(): EmbeddingConfig {
   }
 
   const dimensions = parseInt(getEnvValue('EMBEDDINGS_DIMENSIONS') || '1024', 10);
-  const maxRpm = parseInt(process.env.EMBEDDINGS_MAX_RPM || String(rateDefaults.maxRpm), 10);
-  const maxTpm = parseInt(process.env.EMBEDDINGS_MAX_TPM || String(rateDefaults.maxTpm), 10);
-  const rawBatchSize = parseInt(process.env.EMBEDDINGS_BATCH_SIZE || '20', 10);
+  const maxRpm = parseInt(getEnvValue('EMBEDDINGS_MAX_RPM') || String(rateDefaults.maxRpm), 10);
+  const maxTpm = parseInt(getEnvValue('EMBEDDINGS_MAX_TPM') || String(rateDefaults.maxTpm), 10);
+  const rawBatchSize = parseInt(getEnvValue('EMBEDDINGS_BATCH_SIZE') || '20', 10);
   const batchSize = Number.isSafeInteger(rawBatchSize)
     ? Math.max(1, Math.min(256, rawBatchSize))
     : 20;
-  const queryPrefix = resolveEmbeddingPrefix(process.env.EMBEDDINGS_QUERY_PREFIX, model, 'query');
+  const queryPrefix = resolveEmbeddingPrefix(
+    getEnvValue('EMBEDDINGS_QUERY_PREFIX'),
+    model,
+    'query',
+  );
   const documentPrefix = resolveEmbeddingPrefix(
-    process.env.EMBEDDINGS_DOCUMENT_PREFIX,
+    getEnvValue('EMBEDDINGS_DOCUMENT_PREFIX'),
     model,
     'document',
   );
-  const keyMaxConcurrencies = parsePerKeyNumberList(process.env.EMBEDDINGS_KEY_MAX_CONCURRENCIES);
-  const keyMaxRpms = parsePerKeyNumberList(process.env.EMBEDDINGS_KEY_MAX_RPMS);
-  const keyMaxTpms = parsePerKeyNumberList(process.env.EMBEDDINGS_KEY_MAX_TPMS);
+  const keyMaxConcurrencies = parsePerKeyNumberList(
+    getEnvValue('EMBEDDINGS_KEY_MAX_CONCURRENCIES'),
+  );
+  const keyMaxRpms = parsePerKeyNumberList(getEnvValue('EMBEDDINGS_KEY_MAX_RPMS'));
+  const keyMaxTpms = parsePerKeyNumberList(getEnvValue('EMBEDDINGS_KEY_MAX_TPMS'));
 
   const normalizedMaxConcurrency = Number.isNaN(maxConcurrency) ? 4 : maxConcurrency;
   const normalizedDimensions = Number.isNaN(dimensions) ? 1024 : dimensions;
@@ -601,7 +608,7 @@ export function getRerankerConfig(): RerankerConfig {
   const apiKeys = resolveApiKeys('RERANK_API_KEY', 'RERANK_API_KEYS');
   const baseUrl = getEnvValue('RERANK_BASE_URL');
   const model = getEnvValue('RERANK_MODEL');
-  const topN = parseInt(process.env.RERANK_TOP_N || '10', 10);
+  const topN = parseInt(getEnvValue('RERANK_TOP_N') || '10', 10);
 
   if (!baseUrl) {
     throw new Error('RERANK_BASE_URL 环境变量未设置');
@@ -821,7 +828,7 @@ function parseCommaSeparatedPatterns(raw: string | undefined): string[] {
  * @returns 排除模式数组
  */
 export function getExcludePatterns(): string[] {
-  const envPatterns = parseCommaSeparatedPatterns(process.env.IGNORE_PATTERNS);
+  const envPatterns = parseCommaSeparatedPatterns(getRuntimeConfigValue('IGNORE_PATTERNS'));
   const patterns = [...DEFAULT_EXCLUDE_PATTERNS];
 
   patterns.push(...envPatterns);
@@ -834,7 +841,7 @@ export function getExcludePatterns(): string[] {
  * @returns 包含模式数组
  */
 export function getIncludePatterns(): string[] {
-  const envPatterns = parseCommaSeparatedPatterns(process.env.INCLUDE_PATTERNS);
+  const envPatterns = parseCommaSeparatedPatterns(getRuntimeConfigValue('INCLUDE_PATTERNS'));
   const patterns = [...DEFAULT_INCLUDE_PATTERNS];
 
   patterns.push(...envPatterns);
@@ -847,7 +854,7 @@ export function getIncludePatterns(): string[] {
  * 默认 15,000ms（15 秒），确保远低于 300s 超时限制
  */
 export function getMcpHeartbeatIntervalMs(): number {
-  const envVal = process.env.MCP_HEARTBEAT_INTERVAL_MS;
+  const envVal = getRuntimeConfigValue('MCP_HEARTBEAT_INTERVAL_MS');
   if (envVal) {
     const parsed = Number.parseInt(envVal, 10);
     if (!Number.isNaN(parsed) && parsed > 0) {
@@ -871,16 +878,16 @@ export function getSupabaseConfig(): SupabaseEnvConfig | null {
   const url = getEnvValue('SUPABASE_URL');
   const key =
     getEnvValue('SUPABASE_SERVICE_ROLE_KEY') ||
-    process.env.SUPABASE_ANON_KEY ||
-    process.env.SUPABASE_KEY;
+    getEnvValue('SUPABASE_ANON_KEY') ||
+    getEnvValue('SUPABASE_KEY');
 
   if (!url || !key) return null;
 
   return {
     url: url.replace(/\/+$/, ''),
     key,
-    schema: process.env.SUPABASE_SCHEMA || 'public',
-    tableName: process.env.SUPABASE_TABLE_NAME || 'code_chunks',
+    schema: getRuntimeConfigValue('SUPABASE_SCHEMA') || 'public',
+    tableName: getRuntimeConfigValue('SUPABASE_TABLE_NAME') || 'code_chunks',
   };
 }
 
@@ -888,12 +895,12 @@ export function getSupabaseConfig(): SupabaseEnvConfig | null {
  * 判断当前是否处于 Supabase 云端存储模式
  */
 export function isSupabaseMode(): boolean {
-  if (process.env.ACE_STORAGE_MODE === 'supabase') return true;
+  if (getRuntimeConfigValue('ACE_STORAGE_MODE') === 'supabase') return true;
   return Boolean(
     getEnvValue('SUPABASE_URL') &&
       (getEnvValue('SUPABASE_SERVICE_ROLE_KEY') ||
-        process.env.SUPABASE_ANON_KEY ||
-        process.env.SUPABASE_KEY),
+        getEnvValue('SUPABASE_ANON_KEY') ||
+        getEnvValue('SUPABASE_KEY')),
   );
 }
 

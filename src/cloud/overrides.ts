@@ -1,16 +1,19 @@
 import type { IncomingHttpHeaders } from 'node:http';
-import { type ConfigOverrides, updateRuntimeEnv } from '../config.js';
+import type { ConfigOverrides } from '../config.js';
+import type { UrlSafetyOptions } from '../security/urlSafety.js';
+import { validateOutboundProviderUrl } from '../security/urlSafety.js';
+import type { RequestConfigOverrides } from './requestConfig.js';
 
 /**
- * 从 Request Headers 或 Body 提取动态覆盖的 Embedding / Reranker / Supabase 凭据
+ * Synchronous helper for extracting raw header/body overrides for runWithConfigOverrides().
  */
 export function extractRequestOverrides(
   headers: IncomingHttpHeaders,
   payload?: Record<string, unknown>,
 ): ConfigOverrides {
   const getHeader = (name: string): string | undefined => {
-    const val = headers[name.toLowerCase()];
-    return Array.isArray(val) ? val[0] : val;
+    const value = headers[name.toLowerCase()];
+    return Array.isArray(value) ? value[0] : value;
   };
 
   const overrides: ConfigOverrides = {};
@@ -62,14 +65,75 @@ export function extractRequestOverrides(
 }
 
 /**
- * 兼容旧调用方：同步写入运行时环境变量；HTTP/Serverless 请求建议优先使用 runWithConfigOverrides + extractRequestOverrides
+ * Build per-request provider overrides without mutating process-wide environment state.
+ * Values are consumed through runWithRequestConfig() by config getters.
  */
-export function applyRequestOverrides(
+export async function applyRequestOverrides(
   headers: IncomingHttpHeaders,
   payload?: Record<string, unknown>,
-): void {
-  const overrides = extractRequestOverrides(headers, payload);
-  if (Object.keys(overrides).length > 0) {
-    updateRuntimeEnv(overrides as Record<string, string>);
+  urlSafetyOptions?: UrlSafetyOptions,
+): Promise<RequestConfigOverrides> {
+  const getHeader = (name: string): string | undefined => {
+    const value = headers[name.toLowerCase()];
+    return Array.isArray(value) ? value[0] : value;
+  };
+
+  const readString = (header: string, ...payloadKeys: string[]): string | undefined => {
+    const candidate =
+      getHeader(header) ??
+      payloadKeys.map((key) => payload?.[key]).find((value) => value !== undefined);
+    if (candidate === undefined) return undefined;
+    const normalizedCandidate =
+      header === 'x-embeddings-dimensions' &&
+      typeof candidate === 'number' &&
+      Number.isInteger(candidate)
+        ? String(candidate)
+        : candidate;
+    if (
+      typeof normalizedCandidate !== 'string' ||
+      normalizedCandidate.length > 4096 ||
+      /[\r\n\0]/.test(normalizedCandidate)
+    ) {
+      throw new Error(`Invalid request configuration: ${header}`);
+    }
+    const value = normalizedCandidate.trim();
+    return value || undefined;
+  };
+
+  const readUrl = async (header: string, ...payloadKeys: string[]): Promise<string | undefined> => {
+    const value = readString(header, ...payloadKeys);
+    if (!value) return undefined;
+    return validateOutboundProviderUrl(value, urlSafetyOptions);
+  };
+
+  const overrides: Record<string, string> = {};
+  const values: Array<[string, string | undefined]> = [
+    [
+      'EMBEDDINGS_API_KEYS',
+      readString('x-embeddings-api-key', 'embeddings_api_key', 'embeddings_api_keys'),
+    ],
+    [
+      'EMBEDDINGS_API_KEY',
+      readString('x-embeddings-api-key', 'embeddings_api_key', 'embeddings_api_keys'),
+    ],
+    ['EMBEDDINGS_BASE_URL', await readUrl('x-embeddings-base-url', 'embeddings_base_url')],
+    ['EMBEDDINGS_MODEL', readString('x-embeddings-model', 'embeddings_model')],
+    ['EMBEDDINGS_DIMENSIONS', readString('x-embeddings-dimensions', 'embeddings_dimensions')],
+    ['RERANK_API_KEYS', readString('x-rerank-api-key', 'rerank_api_key', 'rerank_api_keys')],
+    ['RERANK_API_KEY', readString('x-rerank-api-key', 'rerank_api_key', 'rerank_api_keys')],
+    ['RERANK_BASE_URL', await readUrl('x-rerank-base-url', 'rerank_base_url')],
+    ['RERANK_MODEL', readString('x-rerank-model', 'rerank_model')],
+    ['SUPABASE_URL', await readUrl('x-supabase-url', 'supabase_url')],
+    [
+      'SUPABASE_SERVICE_ROLE_KEY',
+      readString('x-supabase-service-role-key', 'supabase_service_role_key', 'supabase_key') ??
+        readString('x-supabase-key'),
+    ],
+  ];
+
+  for (const [key, value] of values) {
+    if (value !== undefined) overrides[key] = value;
   }
+
+  return Object.freeze(overrides);
 }
