@@ -1,28 +1,17 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { logger } from '../utils/logger.js';
+import { persistSecurityAuditEvent } from './auditPersistence.js';
 
 export type SecurityAuditSurface = 'search_api' | 'mcp_api' | 'token_api';
 export type SecurityAuditAction =
-  | 'authentication'
-  | 'authorization'
-  | 'rate_limit'
-  | 'token_create'
-  | 'token_list'
-  | 'token_revoke'
-  | 'request_validation';
+  | 'authentication' | 'authorization' | 'rate_limit'
+  | 'token_create' | 'token_list' | 'token_revoke' | 'request_validation';
 export type SecurityAuditOutcome = 'success' | 'denied' | 'throttled' | 'unavailable' | 'failure';
 export type SecurityAuditReason =
-  | 'missing_or_invalid_credential'
-  | 'authentication_succeeded'
-  | 'identity_mismatch'
-  | 'rate_limit_exceeded'
-  | 'rate_limiter_unavailable'
-  | 'invalid_provider_url'
-  | 'token_created'
-  | 'token_listed'
-  | 'token_revoked'
-  | 'token_not_found_or_not_owned'
-  | 'internal_error';
+  | 'missing_or_invalid_credential' | 'authentication_succeeded'
+  | 'identity_mismatch' | 'rate_limit_exceeded' | 'rate_limiter_unavailable'
+  | 'invalid_provider_url' | 'token_created' | 'token_listed' | 'token_revoked'
+  | 'token_not_found_or_not_owned' | 'internal_error';
 
 export interface SecurityAuditInput {
   surface: SecurityAuditSurface;
@@ -31,7 +20,6 @@ export interface SecurityAuditInput {
   reason: SecurityAuditReason;
   actorId?: string;
 }
-
 export interface SecurityAuditEvent {
   schemaVersion: 1;
   eventId: string;
@@ -42,8 +30,7 @@ export interface SecurityAuditEvent {
   reason: SecurityAuditReason;
   actorRef?: string;
 }
-
-export type SecurityAuditSink = (event: SecurityAuditEvent) => void;
+export type SecurityAuditSink = (event: SecurityAuditEvent) => void | Promise<void>;
 
 function opaqueActorReference(actorId: string): string | undefined {
   const key = process.env.ACE_AUDIT_ACTOR_HMAC_KEY;
@@ -72,19 +59,27 @@ export function createSecurityAuditEvent(
 }
 
 /**
- * Emit a bounded, allowlisted security event. The input schema intentionally
- * has no fields for credentials, request bodies, URLs, IP addresses, or messages.
- * Audit sink errors must never change the outcome of the protected request.
+ * Emit a bounded event to application telemetry and, when configured, the
+ * transactional PostgreSQL audit ledger. Persistence failures are observable
+ * but do not rewrite the already-made authentication/authorization decision.
  */
-export function writeSecurityAuditEvent(
+export async function writeSecurityAuditEvent(
   input: SecurityAuditInput,
-  sink: SecurityAuditSink = (event) => logger.info({ securityAudit: event }, 'security_audit'),
-): void {
+  sink: SecurityAuditSink = async (event) => {
+    logger.info({ securityAudit: event }, 'security_audit');
+    const persisted = await persistSecurityAuditEvent(event);
+    if (!persisted && process.env.NODE_ENV === 'production') {
+      logger.warn({ securityAuditPersistence: 'not_configured' }, 'security_audit_persistence_unavailable');
+    }
+  },
+): Promise<void> {
   const event = createSecurityAuditEvent(input);
   try {
-    sink(event);
+    await sink(event);
   } catch {
-    // Audit telemetry is best-effort; do not turn a completed auth decision into
-    // an availability failure. Deployments should alert on logger transport errors.
+    logger.error(
+      { securityAuditPersistence: 'failed', eventId: event.eventId },
+      'security_audit_persistence_failed',
+    );
   }
 }
