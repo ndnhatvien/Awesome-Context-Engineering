@@ -77,9 +77,9 @@ export async function writeSecurityAuditEvent(
     const persisted = await persistSecurityAuditEvent(event);
     if (!persisted && process.env.NODE_ENV === 'production') {
       logger.warn(
-          { securityAuditPersistence: 'not_configured' },
-          'security_audit_persistence_unavailable',
-        );
+        { securityAuditPersistence: 'not_configured' },
+        'security_audit_persistence_unavailable',
+      );
     }
   },
 ): Promise<void> {

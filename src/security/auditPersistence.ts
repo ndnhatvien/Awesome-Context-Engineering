@@ -36,7 +36,9 @@ export async function persistSecurityAuditEvent(event: SecurityAuditEvent): Prom
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   timer.unref?.();
   try {
-    const response = await fetch(`${config.url}/rest/v1/rpc/append_security_audit_event`, {
+    const response = await fetch(
+      `${config.url}/rest/v1/rpc/append_security_audit_event`,
+      {
         method: 'POST',
         headers: {
           apikey: config.key,
@@ -70,7 +72,9 @@ export async function verifyPersistedSecurityAuditChain(): Promise<{
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   timer.unref?.();
   try {
-    const response = await fetch(`${config.url}/rest/v1/rpc/verify_security_audit_chain`, {
+    const response = await fetch(
+      `${config.url}/rest/v1/rpc/verify_security_audit_chain`,
+      {
         method: 'POST',
         headers: {
           apikey: config.key,
