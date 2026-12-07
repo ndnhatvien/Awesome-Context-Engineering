@@ -258,7 +258,7 @@ export class MemoryService {
     });
 
     // Current Task (90)
-    if (task && task.trim()) {
+    if (task?.trim()) {
       sections.push({
         name: 'task',
         priority: 90,

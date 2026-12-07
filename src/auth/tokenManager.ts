@@ -199,7 +199,9 @@ export function verifyToken(token: string): { valid: boolean; userId?: string; t
         WHERE token_hash = ?
       `);
 
-      const row = stmt.get(tokenHash) as any;
+      const row = stmt.get(tokenHash) as
+        | Pick<StoredToken, 'id' | 'user_id' | 'expires_at' | 'is_active'>
+        | undefined;
 
       if (!row) {
         db.close();
@@ -267,7 +269,12 @@ export function listTokens(userId: string): Token[] {
         ORDER BY created_at DESC
       `);
 
-      const rows = stmt.all(userId) as any[];
+      const rows = stmt.all(userId) as Array<
+        Pick<
+          StoredToken,
+          'id' | 'user_id' | 'description' | 'created_at' | 'expires_at' | 'last_used_at'
+        >
+      >;
       db.close();
 
       return rows.map((row) => ({
@@ -275,10 +282,10 @@ export function listTokens(userId: string): Token[] {
         token: '***',
         tokenHash: '***',
         userId: row.user_id,
-        description: row.description,
+        description: row.description ?? undefined,
         createdAt: row.created_at,
-        expiresAt: row.expires_at,
-        lastUsedAt: row.last_used_at,
+        expiresAt: row.expires_at ?? undefined,
+        lastUsedAt: row.last_used_at ?? undefined,
       }));
     } catch {
       sqliteAvailable = false;

@@ -6,7 +6,6 @@
  */
 
 import type Database from 'better-sqlite3';
-import { logger } from '../utils/logger.js';
 import type {
   AffectedFile,
   AffectedTest,
@@ -16,6 +15,32 @@ import type {
   ImpactAnalysisResult,
   ImpactPath,
 } from './types.js';
+
+interface GraphNodeRow {
+  id: string;
+  kind: GraphNode['kind'];
+  name: string;
+  file_path: string;
+  start_line: number | null;
+  end_line: number | null;
+  breadcrumb: string | null;
+  signature: string | null;
+  language: string;
+  file_hash: string;
+  metadata_json: string | null;
+}
+
+interface GraphEdgeRow {
+  id: string;
+  from_id: string;
+  to_id: string;
+  kind: GraphEdge['kind'];
+  file_path: string;
+  confidence: GraphEdge['confidence'];
+  file_hash: string;
+  metadata_json: string | null;
+}
+
 import { makeFileNodeId } from './types.js';
 
 export interface ImpactAnalysisOptions {
@@ -68,7 +93,7 @@ export class ImpactGraphService {
     }
 
     // Get seed nodes
-    const seedNodeIds = resolvedTargets.filter((t) => t.nodeId).map((t) => t.nodeId!);
+    const seedNodeIds = resolvedTargets.flatMap((t) => (t.nodeId ? [t.nodeId] : []));
 
     if (seedNodeIds.length === 0) {
       return {
@@ -229,7 +254,8 @@ export class ImpactGraphService {
       }));
 
     while (queue.length > 0 && result.length < maxNodes) {
-      const current = queue.shift()!;
+      const current = queue.shift();
+      if (!current) break;
 
       if (visited.has(current.nodeId)) {
         continue;
@@ -296,7 +322,7 @@ export class ImpactGraphService {
       WHERE id = ?
     `,
       )
-      .get(nodeId) as any;
+      .get(nodeId) as GraphNodeRow | undefined;
 
     if (!row) return null;
 
@@ -329,7 +355,7 @@ export class ImpactGraphService {
       LIMIT 1
     `,
       )
-      .get(filePath) as any;
+      .get(filePath) as GraphNodeRow | undefined;
 
     if (!row) return null;
 
@@ -358,7 +384,7 @@ export class ImpactGraphService {
       WHERE file_path = ? AND name = ? AND kind IN ('function', 'class', 'method')
     `,
       )
-      .all(filePath, symbolName) as any[];
+      .all(filePath, symbolName) as GraphNodeRow[];
 
     return rows.map((row) => ({
       id: row.id,
@@ -387,7 +413,7 @@ export class ImpactGraphService {
       LIMIT 10
     `,
       )
-      .all(name) as any[];
+      .all(name) as GraphNodeRow[];
 
     return rows.map((row) => ({
       id: row.id,
@@ -414,7 +440,7 @@ export class ImpactGraphService {
       WHERE to_id = ?
     `,
       )
-      .all(nodeId) as any[];
+      .all(nodeId) as GraphEdgeRow[];
 
     return rows.map((row) => ({
       id: row.id,
@@ -487,7 +513,8 @@ export class ImpactGraphService {
     }));
 
     while (queue.length > 0) {
-      const current = queue.shift()!;
+      const current = queue.shift();
+      if (!current) break;
 
       if (current.nodeId === toNodeId) {
         return current.path;

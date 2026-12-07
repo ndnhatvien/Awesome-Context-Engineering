@@ -261,8 +261,6 @@ function extractMethods(
   edges: GraphEdge[],
   source: string,
 ): void {
-  const fileNodeId = makeFileNodeId(filePath);
-
   for (let i = 0; i < classBodyNode.childCount; i++) {
     const child = classBodyNode.child(i);
     if (child && (child.type === 'method_definition' || child.type === 'public_field_definition')) {
@@ -323,7 +321,8 @@ function extractCalls(
   const queue: Parser.SyntaxNode[] = [bodyNode];
 
   while (queue.length > 0) {
-    const node = queue.shift()!;
+    const node = queue.shift();
+    if (!node) break;
 
     if (node.type === 'call_expression') {
       const functionNode = node.childForFieldName('function');
