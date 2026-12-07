@@ -232,7 +232,7 @@ export default async function handler(
         const toolArgs = params?.arguments ?? {};
 
         // Provider credentials are isolated to this invocation.
-        const requestOverrides = applyRequestOverrides(req.headers, toolArgs);
+        const requestOverrides = await applyRequestOverrides(req.headers, toolArgs);
         const supportedTools = [
           'codebase-retrieval',
           'expand-chunk',
