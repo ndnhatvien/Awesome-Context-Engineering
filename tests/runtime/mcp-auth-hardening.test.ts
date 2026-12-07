@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createServer } from 'node:net';
 import test from 'node:test';
 import { createHttpServerApp } from '../../src/mcp/httpServer.js';
 
