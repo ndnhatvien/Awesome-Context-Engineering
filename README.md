@@ -333,6 +333,14 @@ SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=eyJh...
 ```
 
+### Security Audit Logging Governance
+
+Protected Search, MCP, and token-management APIs emit versioned structured security events for authentication denials, authorization failures, rate-limit decisions, provider-URL validation failures, and token create/list/revoke operations. Events use a bounded allowlist: schema version, generated event ID, UTC timestamp, API surface, action, outcome, reason code, and an optional SHA-256 pseudonymous actor reference.
+
+Audit events deliberately exclude raw Bearer tokens, API keys, token IDs, request/response bodies, user-supplied descriptions, prompts, provider URLs, client IP addresses, and user-agent strings. Reason codes and route/action values are fixed enums rather than request-controlled strings. Tests verify that unexpected credential-like fields are not copied into the event.
+
+**Operational limitation:** the current implementation emits audit events through the existing application logger. It is structured security telemetry, not a tamper-evident or guaranteed-durable audit ledger. The logger may be unavailable or have a short retention window, and sink failures do not change request outcomes. Production compliance or forensic requirements need a separately provisioned append-only centralized sink with access controls, retention/immutability policy, delivery monitoring, and alerting. Do not treat local application logs as the sole evidence of security events.
+
 ### SSRF Protection for BYOK Provider URLs
 
 Request-supplied Embedding, Reranker, and Supabase URLs must use HTTPS, must not include credentials/query/fragment or non-standard ports, and must match a built-in provider hostname or an explicit `ACE_ALLOWED_PROVIDER_HOSTS` deployment allowlist. Hostnames are resolved before accepting the override; the request is rejected if DNS fails, returns no addresses, or any returned address is private, loopback, link-local, multicast, reserved, or otherwise special-use. IP-literal destinations are rejected. Custom self-hosted providers must be explicitly allowlisted by the deployment operator. The allowlist is exact-host by default; use `*.example.com` only when the operator intentionally trusts that entire subdomain namespace. This validation is defense in depth, not a substitute for network egress controls or DNS pinning at the outbound HTTP transport; production deployments should additionally restrict egress to approved provider destinations.
