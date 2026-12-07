@@ -27,7 +27,7 @@ export function extractBearerToken(req: Request): string | null {
   const authHeader = req.headers.authorization;
 
   if (authHeader) {
-    const match = authHeader.match(/^Bearer\\s+(\\S+)$/i);
+    const match = authHeader.match(/^Bearer\s+(\S+)$/i);
     if (match) return match[1];
   }
 
