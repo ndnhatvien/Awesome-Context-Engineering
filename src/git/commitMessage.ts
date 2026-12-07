@@ -5,8 +5,8 @@
  */
 
 import { getRerankerClient } from '../api/reranker.js';
-import { logger } from '../utils/logger.js';
 import { fetchPinnedHttps } from '../security/pinnedFetch.js';
+import { logger } from '../utils/logger.js';
 import type { GitDiffResult } from './diff.js';
 import { getStagedDiff, truncateDiff } from './diff.js';
 

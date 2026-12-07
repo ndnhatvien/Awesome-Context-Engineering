@@ -1,5 +1,5 @@
-import { lookup as dnsLookup } from 'node:dns/promises';
 import type { LookupFunction } from 'node:dns';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import { request as httpsRequest } from 'node:https';
 import type { UrlSafetyOptions } from './urlSafety.js';
 import { resolveOutboundProviderUrl } from './urlSafety.js';
@@ -41,8 +41,8 @@ export async function fetchPinnedHttps(
   if (testTransport) return testTransport(target, { ...init, redirect: 'error' });
   const resolved = await resolveOutboundProviderUrl(target, {
     ...options,
-    lookup: options.lookup ?? (async (hostname) =>
-      dnsLookup(hostname, { all: true, verbatim: true })),
+    lookup:
+      options.lookup ?? (async (hostname) => dnsLookup(hostname, { all: true, verbatim: true })),
     allowQuery: options.allowQuery ?? false,
   });
   const address = resolved.addresses[0];
@@ -50,7 +50,9 @@ export async function fetchPinnedHttps(
 
   const headers = new Headers(init.headers);
   const nodeHeaders: Record<string, string> = {};
-  headers.forEach((value, name) => { nodeHeaders[name] = value; });
+  headers.forEach((value, name) => {
+    nodeHeaders[name] = value;
+  });
   let body: string | Buffer | undefined;
   if (typeof init.body === 'string') body = init.body;
   else if (init.body instanceof Uint8Array) body = Buffer.from(init.body);
@@ -67,7 +69,8 @@ export async function fetchPinnedHttps(
       settled = true;
       reject(error);
     };
-    const request = httpsRequest({
+    const request = httpsRequest(
+      {
       protocol: 'https:',
       hostname: resolved.hostname,
       port: resolved.url.port || 443,
@@ -77,7 +80,8 @@ export async function fetchPinnedHttps(
       servername: resolved.hostname,
       lookup: createPinnedLookup(address),
       agent: false,
-    }, (incoming) => {
+      },
+      (incoming) => {
       const status = incoming.statusCode ?? 502;
       if (status >= 300 && status < 400) {
         incoming.resume();
@@ -109,13 +113,16 @@ export async function fetchPinnedHttps(
         }
         const responseBody =
           status === 204 || status === 205 || status === 304 ? null : Buffer.concat(chunks);
-        resolve(new Response(responseBody, {
-          status,
-          statusText: incoming.statusMessage,
-          headers: responseHeaders,
-        }));
+        resolve(
+          new Response(responseBody, {
+            status,
+            statusText: incoming.statusMessage,
+            headers: responseHeaders,
+          }),
+        );
       });
-    });
+      },
+    );
     const onAbort = () =>
       request.destroy(new DOMException('The operation was aborted', 'AbortError'));
     init.signal?.addEventListener('abort', onAbort, { once: true });

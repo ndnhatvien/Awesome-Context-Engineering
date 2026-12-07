@@ -13,8 +13,8 @@
 
 import { type EmbeddingConfig, getEmbeddingConfig } from '../config.js';
 import { logger } from '../utils/logger.js';
-import { EmbeddingCache } from './embeddingCache.js';
 import { fetchPinnedHttps } from '../security/pinnedFetch.js';
+import { EmbeddingCache } from './embeddingCache.js';
 
 /** Embedding 请求体 */
 interface EmbeddingRequest {

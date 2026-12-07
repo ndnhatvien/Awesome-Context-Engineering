@@ -12,9 +12,9 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { Request, Response } from 'express';
 import { Router } from 'express';
+import { fetchPinnedHttps } from '../security/pinnedFetch.js';
 import { logger } from '../utils/logger.js';
 import type { AuthenticatedRequest } from './sseAuth.js';
-import { fetchPinnedHttps } from '../security/pinnedFetch.js';
 
 // ===========================================
 // 安全规则定义
