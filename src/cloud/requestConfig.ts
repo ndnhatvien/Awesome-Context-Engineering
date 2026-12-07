@@ -8,9 +8,6 @@ export function getRuntimeConfigValue(name: string): string | undefined {
   return requestConfigStorage.getStore()?.[name] ?? process.env[name];
 }
 
-export function runWithRequestConfig<T>(
-  overrides: RequestConfigOverrides,
-  callback: () => T,
-): T {
+export function runWithRequestConfig<T>(overrides: RequestConfigOverrides, callback: () => T): T {
   return requestConfigStorage.run(overrides, callback);
 }
