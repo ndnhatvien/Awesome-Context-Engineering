@@ -27,10 +27,8 @@ export function extractBearerToken(req: Request): string | null {
   const authHeader = req.headers.authorization;
 
   if (authHeader) {
-    const parts = authHeader.split(' ');
-    if (parts.length === 2 && /^Bearer$/i.test(parts[0]) && parts[1]) {
-      return parts[1];
-    }
+    const match = authHeader.match(/^Bearer\\s+(\\S+)$/i);
+    if (match) return match[1];
   }
 
   // Fallback to query parameter (for clients that can't set headers)
