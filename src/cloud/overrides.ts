@@ -1,4 +1,5 @@
 import type { IncomingHttpHeaders } from 'node:http';
+import { isIP } from 'node:net';
 import type { RequestConfigOverrides } from './requestConfig.js';
 
 /**
@@ -45,7 +46,20 @@ export function applyRequestOverrides(
     } catch {
       throw new Error(`Invalid request URL: ${header}`);
     }
-    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+    const hostname = parsed.hostname.toLowerCase();
+    const blockedHost =
+      isIP(hostname) !== 0 ||
+      hostname === 'localhost' ||
+      hostname.endsWith('.localhost') ||
+      hostname.endsWith('.local') ||
+      hostname === 'metadata.google.internal' ||
+      hostname === 'metadata';
+    if (
+      !['http:', 'https:'].includes(parsed.protocol) ||
+      parsed.username ||
+      parsed.password ||
+      blockedHost
+    ) {
       throw new Error(`Invalid request URL: ${header}`);
     }
     return value;
