@@ -154,6 +154,10 @@ export async function createAndPersistSecurityAuditCheckpoint(): Promise<Securit
     throw new Error(`Cannot checkpoint an invalid audit chain: ${verification.reason ?? 'unknown'}`);
   }
   const page = await exportSecurityAuditEvents({ limit: 1 });
+  const finalVerification = await verifyPersistedSecurityAuditChain();
+  if (!finalVerification.valid || finalVerification.checked < page.chainHeadSequenceId) {
+    throw new Error('Audit chain changed or failed verification while creating checkpoint');
+  }
   const checkpoint = signSecurityAuditCheckpoint({
     throughSequenceId: page.chainHeadSequenceId,
     chainHash: page.chainHeadHash,
