@@ -139,7 +139,7 @@ export default async function handler(
     const technicalTerms = payload.technical_terms as string[] | undefined;
 
     if (payload.response_mode !== undefined &&
-        !['overview', 'raw', 'skeleton'].includes(payload.response_mode as string)) {
+        !new Set(['overview', 'raw', 'skeleton']).has(payload.response_mode as string)) {
       res.statusCode = 400;
       res.setHeader('Content-Type', 'application/json');
       res.setHeader('Cache-Control', 'no-store');
