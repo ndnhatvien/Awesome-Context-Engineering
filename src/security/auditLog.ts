@@ -4,8 +4,13 @@ import { persistSecurityAuditEvent } from './auditPersistence.js';
 
 export type SecurityAuditSurface = 'search_api' | 'mcp_api' | 'token_api';
 export type SecurityAuditAction =
-  | 'authentication' | 'authorization' | 'rate_limit'
-  | 'token_create' | 'token_list' | 'token_revoke' | 'request_validation';
+  | 'authentication'
+  | 'authorization'
+  | 'rate_limit'
+  | 'token_create'
+  | 'token_list'
+  | 'token_revoke'
+  | 'request_validation';
 export type SecurityAuditOutcome = 'success' | 'denied' | 'throttled' | 'unavailable' | 'failure';
 export type SecurityAuditReason =
   | 'missing_or_invalid_credential'
