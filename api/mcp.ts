@@ -13,6 +13,7 @@ import {
 import { applyRequestOverrides } from '../src/cloud/overrides.js';
 import { runWithRequestConfig } from '../src/cloud/requestConfig.js';
 import { logger } from '../src/utils/logger.js';
+import { checkRateLimit } from '../src/security/rateLimit.js';
 
 interface JsonRpcRequest {
   jsonrpc: string;
@@ -145,6 +146,27 @@ export default async function handler(
       error: { code: -32001, message: 'Unauthorized: valid Bearer token required' },
     }));
     return;
+  }
+
+  if (req.method === 'POST') {
+    const auth = verifyHeaderAuth(req as unknown as Request);
+    const rate = await checkRateLimit(auth!.userId, 'mcp');
+    if (!rate.allowed) {
+      res.statusCode = rate.unavailable ? 503 : 429;
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      if (!rate.unavailable) res.setHeader('Retry-After', String(rate.retryAfterSeconds));
+      res.end(JSON.stringify({
+        jsonrpc: '2.0',
+        id: null,
+        error: {
+          code: rate.unavailable ? -32003 : -32005,
+          message: rate.unavailable ? 'Rate limiting service unavailable' : 'Rate limit exceeded',
+          ...(rate.unavailable ? {} : { data: { retryAfterSeconds: rate.retryAfterSeconds } }),
+        },
+      }));
+      return;
+    }
   }
 
   // GET: Server Information & Discovery
