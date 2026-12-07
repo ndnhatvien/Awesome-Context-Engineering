@@ -501,3 +501,10 @@ Call `createAndPersistSecurityAuditCheckpoint()` only after a successful full-ch
 `monitorSecurityAuditIntegrity(onAlert)` reports invalid-chain and verifier-unavailable conditions using fixed alert types/reasons. A deployment scheduler/monitoring system must invoke it periodically and deliver alerts with its own retry/dead-letter controls; this repository does not claim to provision a scheduler or external alert channel. Direct table access is revoked from application roles including service_role; SECURITY DEFINER RPCs are the only application interface. PostgreSQL triggers prevent row mutation and ledger truncation, but cannot protect against a privileged database owner or infrastructure administrator.
 
 Before production: apply all migrations; set Supabase service-role credentials and the two distinct HMAC secrets; schedule verification/checkpoint export; configure independent encrypted archive storage and backups; test restore and checkpoint verification; alert on persistence/verification failures. Do not enable `ACE_AUDIT_PERSISTENCE_REQUIRED=true` until migrations and service credentials are confirmed in the target environment.
+
+
+### Phase 2 — Runtime Request Boundary Hardening
+
+The serverless Search and MCP POST handlers parse request bodies through a shared bounded JSON parser. The maximum decoded JSON body is 1 MiB for both streamed and framework-preparsed bodies. The parser rejects oversized `Content-Length` before buffering, enforces the same byte ceiling while streaming (including chunked requests), rejects malformed JSON and non-object roots, and returns stable 413/400 errors without echoing request content. MCP additionally validates the JSON-RPC 2.0 envelope before dispatch. The token endpoint retains its stricter 16 KiB body limit.
+
+The limit is an application-level guard; configure the hosting platform's request/body limits as an additional outer boundary. Do not raise this ceiling without reviewing memory pressure and tool argument limits. This phase currently hardens Search/MCP request parsing; it does not yet solve DNS rebinding in outbound provider connections or replace platform-level egress controls.
