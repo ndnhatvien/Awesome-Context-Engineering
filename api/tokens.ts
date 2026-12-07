@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Request } from 'express';
 import '../src/config.js';
 import { verifyRequestAuth } from '../src/mcp/sseAuth.js';
+import { checkRateLimit } from '../src/security/rateLimit.js';
 
 interface CreateTokenBody {
   userId?: unknown;
@@ -94,6 +95,17 @@ export default async function handler(
   const auth = getAuthenticatedUser(req);
   if (!auth) {
     sendJson(res, 401, { error: 'UNAUTHORIZED', message: 'Bearer token required' });
+    return;
+  }
+
+  const rate = await checkRateLimit(auth.userId, 'tokens');
+  if (!rate.allowed) {
+    if (!rate.unavailable) res.setHeader('Retry-After', String(rate.retryAfterSeconds));
+    sendJson(res, rate.unavailable ? 503 : 429, {
+      error: rate.unavailable ? 'RATE_LIMITER_UNAVAILABLE' : 'RATE_LIMIT_EXCEEDED',
+      message: rate.unavailable ? 'Request protection is temporarily unavailable' : 'Too many requests',
+      ...(rate.unavailable ? {} : { retryAfterSeconds: rate.retryAfterSeconds }),
+    });
     return;
   }
 
