@@ -125,7 +125,7 @@ test('search 在日志目录不可写时不应因 logger 崩溃', { concurrency:
 
     assert.notEqual(result.status, 0);
     assert.doesNotMatch(result.stderr, /ERR_STREAM_DESTROYED/);
-    assert.match(result.stdout, /配置缺失/);
+    assert.match(result.stdout, /(?:Configuration Missing|配置缺失)/);
   } finally {
     fs.chmodSync(logDir, 0o755);
     fs.rmSync(fakeHome, { recursive: true, force: true });
