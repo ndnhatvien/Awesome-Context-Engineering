@@ -7,6 +7,8 @@ import {
 } from '../../src/security/auditLog.js';
 
 test('security audit event uses a bounded schema and opaque actor reference', () => {
+  const originalKey = process.env.ACE_AUDIT_ACTOR_HMAC_KEY;
+  process.env.ACE_AUDIT_ACTOR_HMAC_KEY = 'test-only-audit-hmac-key-with-32-bytes';
   const event = createSecurityAuditEvent(
     {
       surface: 'token_api',
@@ -32,6 +34,8 @@ test('security audit event uses a bounded schema and opaque actor reference', ()
   assert.equal(event.occurredAt, '2026-12-07T00:00:00.000Z');
   assert.notEqual(event.actorRef, 'user-123');
   assert.match(event.actorRef ?? '', /^[a-f0-9]{64}$/);
+  if (originalKey === undefined) delete process.env.ACE_AUDIT_ACTOR_HMAC_KEY;
+  else process.env.ACE_AUDIT_ACTOR_HMAC_KEY = originalKey;
 });
 
 test('untrusted fields and credential values are never copied into audit events', () => {
@@ -49,6 +53,7 @@ test('untrusted fields and credential values are never copied into audit events'
     message: secret,
   } as unknown as Parameters<typeof createSecurityAuditEvent>[0];
 
+  process.env.ACE_AUDIT_ACTOR_HMAC_KEY = 'test-only-audit-hmac-key-with-32-bytes';
   const event = createSecurityAuditEvent(input);
   const serialized = JSON.stringify(event);
   assert.equal(serialized.includes(secret), false);
