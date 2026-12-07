@@ -19,10 +19,20 @@ export function applyRequestOverrides(
       .map((key) => payload?.[key])
       .find((value) => value !== undefined);
     if (candidate === undefined) return undefined;
-    if (typeof candidate !== 'string' || candidate.length > 4096 || /[\r\n\0]/.test(candidate)) {
+    const normalizedCandidate =
+      header === 'x-embeddings-dimensions' &&
+      typeof candidate === 'number' &&
+      Number.isInteger(candidate)
+        ? String(candidate)
+        : candidate;
+    if (
+      typeof normalizedCandidate !== 'string' ||
+      normalizedCandidate.length > 4096 ||
+      /[\r\n\0]/.test(normalizedCandidate)
+    ) {
       throw new Error(`Invalid request configuration: ${header}`);
     }
-    const value = candidate.trim();
+    const value = normalizedCandidate.trim();
     return value || undefined;
   };
 
