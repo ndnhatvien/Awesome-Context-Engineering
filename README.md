@@ -515,3 +515,10 @@ The limit is an application-level guard; configure the hosting platform's reques
 Provider-facing Embedding and Reranker requests, plus the Supabase REST client, now use `redirect: 'error'`. This prevents an allowlisted HTTPS provider from redirecting a request to an unvalidated destination. Regression assertions cover the provider clients.
 
 **DNS rebinding is not yet fully mitigated at the transport layer.** `validateOutboundProviderUrl()` resolves and checks the hostname before request configuration is accepted, but the native Fetch transport performs its own connection-time resolution. A DNS answer can therefore change between validation and connection. Until a DNS-pinned HTTPS transport is implemented and verified, production deployments must enforce outbound egress controls at the network/runtime layer: permit only required provider destinations and deny loopback, private, link-local, metadata-service, multicast, and reserved IPv4/IPv6 ranges. Do not treat hostname validation alone as a complete SSRF boundary.
+
+
+### Phase 2 — DNS-pinned outbound HTTPS transport
+
+Embedding, Reranker, Supabase REST, and security-audit RPC requests use a dedicated HTTPS transport. For each request it resolves the approved hostname once, rejects the entire answer set if any address is non-public or has a family mismatch, selects a validated address, and supplies that address through the actual TLS socket's DNS lookup callback. TLS SNI and the HTTP Host header remain bound to the approved hostname. Each request uses a fresh socket, does not follow redirects, and caps buffered response bodies at 32 MiB. Plain allowlist entries match exact hostnames; subdomains require an explicit `*.` entry.
+
+This is application-level DNS pinning for the listed outbound clients. Network egress policy remains required defense in depth, especially for deployment-specific routes, runtime-level proxies, and any outbound client not routed through `fetchPinnedHttps`. The transport accepts string/byte request bodies only; callers needing streaming uploads require a separately reviewed implementation.

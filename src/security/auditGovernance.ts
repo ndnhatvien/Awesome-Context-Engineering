@@ -78,10 +78,15 @@ export async function exportSecurityAuditEvents(options: {
 } = {}): Promise<SecurityAuditExportPage> {
   const after = options.afterSequenceId ?? 0;
   const limit = options.limit ?? 200;
-  if (!Number.isSafeInteger(after) || after < 0 ||
-      !Number.isInteger(limit) || limit < 1 || limit > MAX_EXPORT_PAGE_SIZE ||
-      (options.throughSequenceId !== undefined &&
-       (!Number.isSafeInteger(options.throughSequenceId) || options.throughSequenceId < after))) {
+  if (
+    !Number.isSafeInteger(after) ||
+    after < 0 ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > MAX_EXPORT_PAGE_SIZE ||
+    (options.throughSequenceId !== undefined &&
+      (!Number.isSafeInteger(options.throughSequenceId) || options.throughSequenceId < after))
+  ) {
     throw new Error('Invalid security audit export range');
   }
   const page = await rpc<SecurityAuditExportPage>('export_security_audit_events', {
@@ -119,8 +124,11 @@ export function signSecurityAuditCheckpoint(
   if (!secret || secret.length < 32 || !keyId || !/^[A-Za-z0-9._-]{1,64}$/.test(keyId)) {
     throw new Error('Audit checkpoint signing key and key ID are required');
   }
-  if (!Number.isSafeInteger(input.throughSequenceId) || input.throughSequenceId < 0 ||
-      !/^[a-f0-9]{64}$/.test(input.chainHash)) {
+  if (
+    !Number.isSafeInteger(input.throughSequenceId) ||
+    input.throughSequenceId < 0 ||
+    !/^[a-f0-9]{64}$/.test(input.chainHash)
+  ) {
     throw new Error('Invalid audit checkpoint chain position');
   }
   const unsigned = {
@@ -192,11 +200,15 @@ export async function recordSecurityAuditArchiveReceipt(input: {
   archivedAt?: string;
   verified: boolean;
 }): Promise<void> {
-  if (!/^[0-9a-f-]{36}$/i.test(input.receiptId) ||
-      !Number.isSafeInteger(input.throughSequenceId) || input.throughSequenceId < 0 ||
-      !/^[a-f0-9]{64}$/.test(input.chainHash) ||
-      input.archiveUriRef.length < 1 || input.archiveUriRef.length > 128 ||
-      /https?:\/\//i.test(input.archiveUriRef)) {
+  if (
+    !/^[0-9a-f-]{36}$/i.test(input.receiptId) ||
+    !Number.isSafeInteger(input.throughSequenceId) ||
+    input.throughSequenceId < 0 ||
+    !/^[a-f0-9]{64}$/.test(input.chainHash) ||
+    input.archiveUriRef.length < 1 ||
+    input.archiveUriRef.length > 128 ||
+    /https?:\/\//i.test(input.archiveUriRef)
+  ) {
     throw new Error('Invalid security audit archive receipt');
   }
   await rpc('record_security_audit_archive_receipt', {

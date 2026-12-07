@@ -3,9 +3,7 @@ import type { IncomingMessage } from 'node:http';
 export const MAX_JSON_BODY_BYTES = 1024 * 1024;
 
 export class RequestBodyError extends Error {
-  constructor(
-    public readonly code: 'PAYLOAD_TOO_LARGE' | 'INVALID_JSON' | 'INVALID_BODY',
-  ) {
+  constructor(public readonly code: 'PAYLOAD_TOO_LARGE' | 'INVALID_JSON' | 'INVALID_BODY') {
     super(code);
     this.name = 'RequestBodyError';
   }
@@ -21,8 +19,7 @@ function validateObject(value: unknown): Record<string, unknown> {
     typeof value !== 'object' ||
     Array.isArray(value) ||
     Buffer.isBuffer(value) ||
-    (Object.getPrototypeOf(value) !== Object.prototype &&
-      Object.getPrototypeOf(value) !== null)
+    (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)
   ) {
     throw new RequestBodyError('INVALID_BODY');
   }

@@ -85,17 +85,16 @@ export async function persistSecurityAuditEvent(event: SecurityAuditEvent): Prom
           !result ||
           typeof result !== 'object' ||
           (result as { persisted?: unknown }).persisted !== true ||
-          typeof (result as { sequenceId?: unknown }).sequenceId !== 'number' &&
-            typeof (result as { sequenceId?: unknown }).sequenceId !== 'string'
+          (typeof (result as { sequenceId?: unknown }).sequenceId !== 'number' &&
+            typeof (result as { sequenceId?: unknown }).sequenceId !== 'string')
         ) {
           throw new Error('Security audit persistence returned an invalid acknowledgement');
         }
         return true;
       }
     } catch (error) {
-      const normalized = error instanceof Error
-        ? error
-        : new Error('Unknown audit persistence error');
+      const normalized =
+        error instanceof Error ? error : new Error('Unknown audit persistence error');
       if (
         !(normalized instanceof RetryableAuditError) &&
         !(error instanceof TypeError) &&
