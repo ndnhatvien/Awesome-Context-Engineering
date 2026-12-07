@@ -82,7 +82,7 @@ export function verifyRequestAuth(req: Request): { userId: string; tokenId: stri
  */
 export function verifyHeaderAuth(req: Request): { userId: string; tokenId: string } | null {
   const authorization = req.headers.authorization;
-  if (!authorization || !/^Bearer\\s+\\S+$/i.test(authorization)) {
+  if (!authorization || !/^Bearer\s+\S+$/i.test(authorization)) {
     return null;
   }
   return verifyRequestAuth(req);
