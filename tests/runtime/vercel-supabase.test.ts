@@ -14,6 +14,22 @@ import { SupabaseVectorStore } from '../../src/cloud/supabase/SupabaseVectorStor
 import { getSupabaseConfig, isSupabaseMode } from '../../src/config.js';
 import type { ChunkRecord } from '../../src/vectorStore/index.js';
 
+// Serverless API tests use a deterministic shared-store stub; production never bypasses Redis.
+process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
+process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
+const originalFetch = globalThis.fetch;
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = String(input);
+  if (url.startsWith('https://redis.test/eval/')) {
+    return new Response(JSON.stringify({ result: [1, 60] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+  return originalFetch(input, init);
+}) as typeof fetch;
+
+
 // Helper to simulate IncomingMessage and ServerResponse for serverless handlers
 function createMockReqRes(options: {
   method?: string;
