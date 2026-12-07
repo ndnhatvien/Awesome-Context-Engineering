@@ -15,6 +15,9 @@ const blockedSubnets: Array<[string, number, 'ipv4' | 'ipv6']> = [
   ['172.16.0.0', 12, 'ipv4'],
   ['192.0.0.0', 24, 'ipv4'],
   ['192.0.2.0', 24, 'ipv4'],
+  ['192.31.196.0', 24, 'ipv4'],
+  ['192.52.193.0', 24, 'ipv4'],
+  ['192.175.48.0', 24, 'ipv4'],
   ['192.88.99.0', 24, 'ipv4'],
   ['192.168.0.0', 16, 'ipv4'],
   ['198.18.0.0', 15, 'ipv4'],
@@ -33,6 +36,9 @@ const blockedSubnets: Array<[string, number, 'ipv4' | 'ipv6']> = [
   ['fc00::', 7, 'ipv6'],
   ['fe80::', 10, 'ipv6'],
   ['ff00::', 8, 'ipv6'],
+  ['fec0::', 10, 'ipv6'],
+  ['3fff::', 20, 'ipv6'],
+  ['5f00::', 16, 'ipv6'],
 ];
 for (const [network, prefix, family] of blockedSubnets) {
   (family === 'ipv4' ? blockedIpv4Addresses : blockedIpv6Addresses).addSubnet(
