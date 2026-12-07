@@ -46,7 +46,7 @@ export function applyRequestOverrides(
     } catch {
       throw new Error(`Invalid request URL: ${header}`);
     }
-    const hostname = parsed.hostname.toLowerCase();
+    const hostname = parsed.hostname.toLowerCase().replace(/^\\[|\\]$/g, '');
     const blockedHost =
       isIP(hostname) !== 0 ||
       hostname === 'localhost' ||
