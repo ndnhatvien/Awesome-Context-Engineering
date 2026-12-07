@@ -28,7 +28,7 @@ export function extractBearerToken(req: Request): string | null {
 
   if (authHeader) {
     const parts = authHeader.split(' ');
-    if (parts.length === 2 && parts[0] === 'Bearer') {
+    if (parts.length === 2 && /^Bearer$/i.test(parts[0]) && parts[1]) {
       return parts[1];
     }
   }
@@ -74,6 +74,36 @@ export function verifyRequestAuth(req: Request): { userId: string; tokenId: stri
   }
 
   return null;
+}
+
+/**
+ * Verify authentication exclusively from the Authorization header.
+ * Use this for APIs where query-string credentials are not acceptable.
+ */
+export function verifyHeaderAuth(req: Request): { userId: string; tokenId: string } | null {
+  const authorization = req.headers.authorization;
+  if (!authorization || !/^Bearer\\s+\\S+$/i.test(authorization)) {
+    return null;
+  }
+  return verifyRequestAuth(req);
+}
+
+/**
+ * Require a valid Authorization: Bearer credential.
+ * Unlike requireAuth, this middleware never accepts ?token=...
+ */
+export function requireHeaderAuth(req: Request, res: Response, next: NextFunction): void {
+  const auth = verifyHeaderAuth(req);
+  if (!auth || !auth.userId) {
+    logger.warn({ path: req.path }, 'Unauthenticated request to header-protected endpoint');
+    res.status(401).json({
+      error: 'Unauthorized',
+      message: 'Provide a valid Authorization: Bearer <token> header',
+    });
+    return;
+  }
+  (req as AuthenticatedRequest).auth = auth;
+  next();
 }
 
 /**
