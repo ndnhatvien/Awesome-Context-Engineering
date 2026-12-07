@@ -357,7 +357,10 @@ test('Request Overrides: 支持从 Headers 动态覆盖 Embedding & Reranker 凭
 
   const { runWithRequestConfig } = await import('../../src/cloud/requestConfig.js');
   const { getRuntimeConfigValue } = await import('../../src/cloud/requestConfig.js');
-  const overrides = await applyRequestOverrides(customHeaders, undefined, {\n    allowedHosts: ['custom-embedding.api'],\n    lookup: async () => [{ address: '93.184.216.34', family: 4 }],\n  });
+  const overrides = await applyRequestOverrides(customHeaders, undefined, {
+    allowedHosts: ['custom-embedding.api'],
+    lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+  });
   const previousEmbeddingKey = process.env.EMBEDDINGS_API_KEY;
 
   assert.equal(process.env.EMBEDDINGS_API_KEY, previousEmbeddingKey);
