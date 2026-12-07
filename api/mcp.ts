@@ -311,7 +311,7 @@ export default async function handler(
         JSON.stringify({
           jsonrpc: '2.0',
           id,
-          error: { code: -32603, message: error.message },
+          error: { code: -32603, message: 'Internal server error' },
         }),
       );
     }
