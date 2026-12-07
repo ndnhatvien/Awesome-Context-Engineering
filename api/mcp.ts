@@ -15,6 +15,7 @@ import { runWithRequestConfig } from '../src/cloud/requestConfig.js';
 import { logger } from '../src/utils/logger.js';
 import { checkRateLimit } from '../src/security/rateLimit.js';
 import { writeSecurityAuditEvent } from '../src/security/auditLog.js';
+import { parseBoundedJsonBody, RequestBodyError } from '../src/security/requestBody.js';
 
 interface JsonRpcRequest {
   jsonrpc: string;
@@ -95,17 +96,6 @@ const MCP_TOOLS = [
     },
   },
 ];
-
-async function readBody(req: IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let body = '';
-    req.on('data', (chunk) => {
-      body += chunk;
-    });
-    req.on('end', () => resolve(body));
-    req.on('error', reject);
-  });
-}
 
 /**
  * Vercel Serverless Function Handler for MCP Protocol
@@ -200,22 +190,37 @@ export default async function handler(
   if (req.method === 'POST') {
     let rpc: JsonRpcRequest;
     try {
-      if (req.body && typeof req.body === 'object') {
-        rpc = req.body as JsonRpcRequest;
-      } else {
-        const raw = await readBody(req);
-        rpc = JSON.parse(raw);
-      }
-    } catch {
+      rpc = await parseBoundedJsonBody(req) as unknown as JsonRpcRequest;
+    } catch (error) {
+      const bodyError = error instanceof RequestBodyError
+        ? error
+        : new RequestBodyError('INVALID_BODY');
+      res.statusCode = bodyError.statusCode;
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify({
+        jsonrpc: '2.0',
+        id: null,
+        error: {
+          code: bodyError.code === 'PAYLOAD_TOO_LARGE' ? -32013 : -32700,
+          message: bodyError.code === 'PAYLOAD_TOO_LARGE'
+            ? 'Request body exceeds the 1 MiB limit'
+            : 'Parse error',
+        },
+      }));
+      return;
+    }
+
+    if (rpc.jsonrpc !== '2.0' || typeof rpc.method !== 'string' ||
+        (rpc.id !== undefined && typeof rpc.id !== 'string' && typeof rpc.id !== 'number')) {
       res.statusCode = 400;
       res.setHeader('Content-Type', 'application/json');
-      res.end(
-        JSON.stringify({
-          jsonrpc: '2.0',
-          id: null,
-          error: { code: -32700, message: 'Parse error' },
-        }),
-      );
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32600, message: 'Invalid Request' },
+      }));
       return;
     }
 

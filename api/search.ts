@@ -8,17 +8,7 @@ import { handleCodebaseRetrieval } from '../src/mcp/tools/codebaseRetrieval.js';
 import { logger } from '../src/utils/logger.js';
 import { checkRateLimit } from '../src/security/rateLimit.js';
 import { writeSecurityAuditEvent } from '../src/security/auditLog.js';
-
-async function readBody(req: IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let body = '';
-    req.on('data', (chunk) => {
-      body += chunk;
-    });
-    req.on('end', () => resolve(body));
-    req.on('error', reject);
-  });
-}
+import { parseBoundedJsonBody, RequestBodyError } from '../src/security/requestBody.js';
 
 /**
  * Vercel Serverless Function Handler for REST Semantic Search
@@ -80,12 +70,23 @@ export default async function handler(
   }
 
   try {
-    let payload: Record<string, unknown> = {};
-    if (req.body && typeof req.body === 'object') {
-      payload = req.body as Record<string, unknown>;
-    } else {
-      const raw = await readBody(req);
-      payload = raw ? JSON.parse(raw) : {};
+    let payload: Record<string, unknown>;
+    try {
+      payload = await parseBoundedJsonBody(req);
+    } catch (error) {
+      const bodyError = error instanceof RequestBodyError
+        ? error
+        : new RequestBodyError('INVALID_BODY');
+      res.statusCode = bodyError.statusCode;
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify({
+        error: bodyError.code,
+        message: bodyError.code === 'PAYLOAD_TOO_LARGE'
+          ? 'Request body exceeds the 1 MiB limit'
+          : 'A valid JSON object is required',
+      }));
+      return;
     }
 
     let requestOverrides;
