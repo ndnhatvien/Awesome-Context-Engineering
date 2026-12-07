@@ -60,6 +60,7 @@ const DEFAULT_ALLOWED_HOSTS = [
   'aiplatform.googleapis.com',
   '*.supabase.co',
   '*.openai.azure.com',
+  '*.upstash.io',
 ];
 
 export type UrlSafetyOptions = {
