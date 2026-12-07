@@ -296,8 +296,9 @@ test('Request Overrides: 支持从 Headers 动态覆盖 Embedding & Reranker 凭
   const { runWithRequestConfig } = await import('../../src/cloud/requestConfig.js');
   const { getRuntimeConfigValue } = await import('../../src/cloud/requestConfig.js');
   const overrides = applyRequestOverrides(customHeaders);
+  const previousEmbeddingKey = process.env.EMBEDDINGS_API_KEY;
 
-  assert.equal(process.env.EMBEDDINGS_API_KEY, undefined);
+  assert.equal(process.env.EMBEDDINGS_API_KEY, previousEmbeddingKey);
   await runWithRequestConfig(overrides, async () => {
     assert.equal(getRuntimeConfigValue('EMBEDDINGS_API_KEY'), 'sk-dynamic-embedding-key');
     assert.equal(
