@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { applyRequestOverrides } from '../../src/cloud/overrides.js';
 import { getRuntimeConfigValue, runWithRequestConfig } from '../../src/cloud/requestConfig.js';
-import { getEmbeddingConfig } from '../../src/config.js';
 
 test('request provider overrides remain isolated across concurrent invocations', async () => {
   const first = await applyRequestOverrides({
@@ -28,6 +27,7 @@ test('request provider overrides remain isolated across concurrent invocations',
       return [
         getRuntimeConfigValue('EMBEDDINGS_API_KEY'),
         getRuntimeConfigValue('EMBEDDINGS_BASE_URL'),
+        getRuntimeConfigValue('EMBEDDINGS_MODEL'),
       ];
     }),
     runWithRequestConfig(second, async () => {
@@ -50,7 +50,7 @@ test('request provider overrides reject unsafe URL schemes and malformed values'
     () => applyRequestOverrides({ 'x-embeddings-base-url': 'javascript:alert(1)' }),
     /Invalid request URL/,
   );
-  assert.throws(
+  await assert.rejects(
     () => applyRequestOverrides({ 'x-rerank-api-key': 'bad\nvalue' }),
     /Invalid request configuration/,
   );
