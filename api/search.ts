@@ -90,7 +90,7 @@ export default async function handler(
       technical_terms: technicalTerms,
       cost_aware_ranking: Boolean(payload.cost_aware_ranking ?? true),
       response_mode: responseMode,
-    });
+    }));
 
     const text = result.content?.[0]?.text || '';
     res.statusCode = result.isError ? 500 : 200;
