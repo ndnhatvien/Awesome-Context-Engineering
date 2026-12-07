@@ -35,6 +35,7 @@ test('request provider overrides remain isolated across concurrent invocations',
       return [
         getRuntimeConfigValue('EMBEDDINGS_API_KEY'),
         getRuntimeConfigValue('EMBEDDINGS_BASE_URL'),
+        getRuntimeConfigValue('EMBEDDINGS_MODEL'),
       ];
     }),
   ]);
