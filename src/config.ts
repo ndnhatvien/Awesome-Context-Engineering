@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import { getDefaultEnvFilePath, getPreferredHomeEnvFilePath } from './utils/paths.js';
+import { getRuntimeConfigValue } from './cloud/requestConfig.js';
 
 // 环境变量加载
 
@@ -218,8 +219,8 @@ function parseApiKeys(value: string | undefined): string[] {
  * 合并多 Key 与旧单 Key，保持顺序并去重
  */
 function resolveApiKeys(singleKeyEnvName: string, multiKeyEnvName: string): string[] {
-  const parsedMultiKeys = parseApiKeys(process.env[multiKeyEnvName]);
-  const singleKey = normalizeApiKey(process.env[singleKeyEnvName]);
+  const parsedMultiKeys = parseApiKeys(getRuntimeConfigValue(multiKeyEnvName));
+  const singleKey = normalizeApiKey(getRuntimeConfigValue(singleKeyEnvName));
 
   const merged = [...parsedMultiKeys];
   if (singleKey) {
@@ -242,7 +243,7 @@ function parsePerKeyNumberList(value: string | undefined): number[] {
 
 export function getAceProfile(): AceProfile {
   return resolveProfile<AceProfile>(
-    process.env.ACE_PROFILE ?? process.env.CODE_RECALL_PROFILE,
+    getRuntimeConfigValue('ACE_PROFILE') ?? getRuntimeConfigValue('CODE_RECALL_PROFILE'),
     ['quality', 'balanced', 'performance'],
     'balanced',
   );
@@ -263,10 +264,10 @@ export function checkEmbeddingEnv(): EnvCheckResult {
   if (apiKeys.length === 0) {
     missingVars.push('EMBEDDINGS_API_KEY 或 EMBEDDINGS_API_KEYS');
   }
-  if (!process.env.EMBEDDINGS_BASE_URL) {
+  if (!getRuntimeConfigValue('EMBEDDINGS_BASE_URL')) {
     missingVars.push('EMBEDDINGS_BASE_URL');
   }
-  if (!process.env.EMBEDDINGS_MODEL) {
+  if (!getRuntimeConfigValue('EMBEDDINGS_MODEL')) {
     missingVars.push('EMBEDDINGS_MODEL');
   }
 
@@ -287,10 +288,10 @@ export function checkRerankerEnv(): EnvCheckResult {
   if (apiKeys.length === 0) {
     missingVars.push('RERANK_API_KEY 或 RERANK_API_KEYS');
   }
-  if (!process.env.RERANK_BASE_URL) {
+  if (!getRuntimeConfigValue('RERANK_BASE_URL')) {
     missingVars.push('RERANK_BASE_URL');
   }
-  if (!process.env.RERANK_MODEL) {
+  if (!getRuntimeConfigValue('RERANK_MODEL')) {
     missingVars.push('RERANK_MODEL');
   }
 
@@ -306,10 +307,10 @@ export function checkRerankerEnv(): EnvCheckResult {
  */
 export function getEmbeddingConfig(): EmbeddingConfig {
   const apiKeys = resolveApiKeys('EMBEDDINGS_API_KEY', 'EMBEDDINGS_API_KEYS');
-  const baseUrl = process.env.EMBEDDINGS_BASE_URL;
-  const model = process.env.EMBEDDINGS_MODEL;
+  const baseUrl = getRuntimeConfigValue('EMBEDDINGS_BASE_URL');
+  const model = getRuntimeConfigValue('EMBEDDINGS_MODEL');
   const rateProfile = resolveProfile<EmbeddingRateProfile>(
-    process.env.EMBEDDINGS_RATE_PROFILE,
+    getRuntimeConfigValue('EMBEDDINGS_RATE_PROFILE'),
     ['safe', 'balanced', 'fast'],
     'balanced',
   );
@@ -317,7 +318,7 @@ export function getEmbeddingConfig(): EmbeddingConfig {
   const rateDefaults = RATE_PROFILE_DEFAULTS[rateProfile];
   const chunking = getChunkingConfig();
   const maxConcurrency = parseInt(
-    process.env.EMBEDDINGS_MAX_CONCURRENCY || String(rateDefaults.maxConcurrency),
+    getRuntimeConfigValue('EMBEDDINGS_MAX_CONCURRENCY') || String(rateDefaults.maxConcurrency),
     10,
   );
 
@@ -331,12 +332,12 @@ export function getEmbeddingConfig(): EmbeddingConfig {
     throw new Error('EMBEDDINGS_MODEL 环境变量未设置');
   }
 
-  const dimensions = parseInt(process.env.EMBEDDINGS_DIMENSIONS || '1024', 10);
-  const maxRpm = parseInt(process.env.EMBEDDINGS_MAX_RPM || String(rateDefaults.maxRpm), 10);
-  const maxTpm = parseInt(process.env.EMBEDDINGS_MAX_TPM || String(rateDefaults.maxTpm), 10);
-  const keyMaxConcurrencies = parsePerKeyNumberList(process.env.EMBEDDINGS_KEY_MAX_CONCURRENCIES);
-  const keyMaxRpms = parsePerKeyNumberList(process.env.EMBEDDINGS_KEY_MAX_RPMS);
-  const keyMaxTpms = parsePerKeyNumberList(process.env.EMBEDDINGS_KEY_MAX_TPMS);
+  const dimensions = parseInt(getRuntimeConfigValue('EMBEDDINGS_DIMENSIONS') || '1024', 10);
+  const maxRpm = parseInt(getRuntimeConfigValue('EMBEDDINGS_MAX_RPM') || String(rateDefaults.maxRpm), 10);
+  const maxTpm = parseInt(getRuntimeConfigValue('EMBEDDINGS_MAX_TPM') || String(rateDefaults.maxTpm), 10);
+  const keyMaxConcurrencies = parsePerKeyNumberList(getRuntimeConfigValue('EMBEDDINGS_KEY_MAX_CONCURRENCIES'));
+  const keyMaxRpms = parsePerKeyNumberList(getRuntimeConfigValue('EMBEDDINGS_KEY_MAX_RPMS'));
+  const keyMaxTpms = parsePerKeyNumberList(getRuntimeConfigValue('EMBEDDINGS_KEY_MAX_TPMS'));
 
   const normalizedMaxConcurrency = Number.isNaN(maxConcurrency) ? 4 : maxConcurrency;
   const normalizedDimensions = Number.isNaN(dimensions) ? 1024 : dimensions;
@@ -373,9 +374,9 @@ export function getEmbeddingConfig(): EmbeddingConfig {
  */
 export function getRerankerConfig(): RerankerConfig {
   const apiKeys = resolveApiKeys('RERANK_API_KEY', 'RERANK_API_KEYS');
-  const baseUrl = process.env.RERANK_BASE_URL;
-  const model = process.env.RERANK_MODEL;
-  const topN = parseInt(process.env.RERANK_TOP_N || '10', 10);
+  const baseUrl = getRuntimeConfigValue('RERANK_BASE_URL');
+  const model = getRuntimeConfigValue('RERANK_MODEL');
+  const topN = parseInt(getRuntimeConfigValue('RERANK_TOP_N') || '10', 10);
 
   if (apiKeys.length === 0) {
     throw new Error('RERANK_API_KEY 或 RERANK_API_KEYS 环境变量未设置');
@@ -595,7 +596,7 @@ function parseCommaSeparatedPatterns(raw: string | undefined): string[] {
  * @returns 排除模式数组
  */
 export function getExcludePatterns(): string[] {
-  const envPatterns = parseCommaSeparatedPatterns(process.env.IGNORE_PATTERNS);
+  const envPatterns = parseCommaSeparatedPatterns(getRuntimeConfigValue('IGNORE_PATTERNS'));
   const patterns = [...DEFAULT_EXCLUDE_PATTERNS];
 
   patterns.push(...envPatterns);
@@ -608,7 +609,7 @@ export function getExcludePatterns(): string[] {
  * @returns 包含模式数组
  */
 export function getIncludePatterns(): string[] {
-  const envPatterns = parseCommaSeparatedPatterns(process.env.INCLUDE_PATTERNS);
+  const envPatterns = parseCommaSeparatedPatterns(getRuntimeConfigValue('INCLUDE_PATTERNS'));
   const patterns = [...DEFAULT_INCLUDE_PATTERNS];
 
   patterns.push(...envPatterns);
@@ -621,7 +622,7 @@ export function getIncludePatterns(): string[] {
  * 默认 15,000ms（15 秒），确保远低于 300s 超时限制
  */
 export function getMcpHeartbeatIntervalMs(): number {
-  const envVal = process.env.MCP_HEARTBEAT_INTERVAL_MS;
+  const envVal = getRuntimeConfigValue('MCP_HEARTBEAT_INTERVAL_MS');
   if (envVal) {
     const parsed = Number.parseInt(envVal, 10);
     if (!Number.isNaN(parsed) && parsed > 0) {
@@ -642,19 +643,19 @@ export interface SupabaseEnvConfig {
  * 获取 Supabase 配置（用于 Vercel / Cloud 部署）
  */
 export function getSupabaseConfig(): SupabaseEnvConfig | null {
-  const url = process.env.SUPABASE_URL;
+  const url = getRuntimeConfigValue('SUPABASE_URL');
   const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.SUPABASE_ANON_KEY ||
-    process.env.SUPABASE_KEY;
+    getRuntimeConfigValue('SUPABASE_SERVICE_ROLE_KEY') ||
+    getRuntimeConfigValue('SUPABASE_ANON_KEY') ||
+    getRuntimeConfigValue('SUPABASE_KEY');
 
   if (!url || !key) return null;
 
   return {
     url: url.replace(/\/+$/, ''),
     key,
-    schema: process.env.SUPABASE_SCHEMA || 'public',
-    tableName: process.env.SUPABASE_TABLE_NAME || 'code_chunks',
+    schema: getRuntimeConfigValue('SUPABASE_SCHEMA') || 'public',
+    tableName: getRuntimeConfigValue('SUPABASE_TABLE_NAME') || 'code_chunks',
   };
 }
 
@@ -662,12 +663,12 @@ export function getSupabaseConfig(): SupabaseEnvConfig | null {
  * 判断当前是否处于 Supabase 云端存储模式
  */
 export function isSupabaseMode(): boolean {
-  if (process.env.ACE_STORAGE_MODE === 'supabase') return true;
+  if (getRuntimeConfigValue('ACE_STORAGE_MODE') === 'supabase') return true;
   return Boolean(
-    process.env.SUPABASE_URL &&
-      (process.env.SUPABASE_SERVICE_ROLE_KEY ||
-        process.env.SUPABASE_ANON_KEY ||
-        process.env.SUPABASE_KEY),
+    getRuntimeConfigValue('SUPABASE_URL') &&
+      (getRuntimeConfigValue('SUPABASE_SERVICE_ROLE_KEY') ||
+        getRuntimeConfigValue('SUPABASE_ANON_KEY') ||
+        getRuntimeConfigValue('SUPABASE_KEY')),
   );
 }
 
