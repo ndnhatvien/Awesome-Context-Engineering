@@ -16,14 +16,15 @@ async function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
     let body = '';
     let size = 0;
+    let exceeded = false;
     req.on('data', (chunk: Buffer | string) => {
       size += Buffer.byteLength(chunk);
       if (size > MAX_BODY_BYTES) {
-        reject(new Error('PAYLOAD_TOO_LARGE'));
-        req.destroy();
+        if (!exceeded) reject(new Error('PAYLOAD_TOO_LARGE'));
+        exceeded = true;
         return;
       }
-      body += chunk.toString();
+      if (!exceeded) body += chunk.toString();
     });
     req.on('end', () => resolve(body));
     req.on('error', reject);
