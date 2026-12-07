@@ -1,0 +1,247 @@
+{
+  "datasetId": "ace-self-benchmark.v1",
+  "description": "Reproducible code-retrieval and bug-localization benchmark on ACE itself, comparing rg baseline against ACE AST+Lexical+ContextPacker, ACE Skeleton, and optional ACE Hybrid.",
+  "pinnedCommit": "1e1a568",
+  "tokenBudget": 4000,
+  "cases": [
+    {
+      "id": "sec-01-ssrf-dns",
+      "category": "bug_localization",
+      "query": "Where are outbound provider URLs checked against private IPv4/IPv6 ranges and DNS rebinding answers before making requests?",
+      "relevant": {
+        "src/security/urlSafety.ts": 3,
+        "src/cloud/overrides.ts": 2
+      },
+      "targetSymbols": ["validateOutboundProviderUrl", "isPublicIpAddress"]
+    },
+    {
+      "id": "sec-02-rate-limit-redis",
+      "category": "bug_localization",
+      "query": "How does the distributed rate limiter execute an atomic sliding window check in Upstash Redis and fail closed when storage is missing?",
+      "relevant": {
+        "src/security/rateLimit.ts": 3
+      },
+      "targetSymbols": ["checkRateLimit"]
+    },
+    {
+      "id": "sec-03-bounded-json-body",
+      "category": "bug_localization",
+      "query": "Where do serverless endpoints enforce the 1 MiB maximum JSON request body size and reject non-plain array payloads?",
+      "relevant": {
+        "src/security/requestBody.ts": 3,
+        "api/search.ts": 1,
+        "api/mcp.ts": 1
+      },
+      "targetSymbols": ["parseBoundedJsonBody", "RequestBodyError"]
+    },
+    {
+      "id": "sec-04-audit-hmac-actor",
+      "category": "bug_localization",
+      "query": "How are user actor identifiers pseudonymized with keyed HMAC and stripped of untrusted fields when emitting security audit events?",
+      "relevant": {
+        "src/security/auditLog.ts": 3
+      },
+      "targetSymbols": ["createSecurityAuditEvent", "writeSecurityAuditEvent"]
+    },
+    {
+      "id": "sec-05-audit-chain-verify",
+      "category": "bug_localization",
+      "query": "Where is the tamper-evident persisted security audit hash chain verified and retried idempotently against Supabase RPC?",
+      "relevant": {
+        "src/security/auditPersistence.ts": 3,
+        "src/security/auditGovernance.ts": 2
+      },
+      "targetSymbols": ["verifyPersistedSecurityAuditChain"]
+    },
+    {
+      "id": "sec-06-audit-checkpoint-sign",
+      "category": "bug_localization",
+      "query": "How are security audit ledger checkpoints signed and verified with HMAC key IDs before recording archive receipts?",
+      "relevant": {
+        "src/security/auditGovernance.ts": 3
+      },
+      "targetSymbols": ["signSecurityAuditCheckpoint", "verifySecurityAuditCheckpoint"]
+    },
+    {
+      "id": "sec-07-token-owner-revocation",
+      "category": "bug_localization",
+      "query": "How does API token revocation enforce owner userId scoping so one user cannot revoke another user's token?",
+      "relevant": {
+        "src/auth/tokenManager.ts": 3,
+        "api/tokens.ts": 2
+      },
+      "targetSymbols": ["revokeToken", "verifyToken"]
+    },
+    {
+      "id": "sec-08-admin-hmac-session",
+      "category": "bug_localization",
+      "query": "Where are admin dashboard session cookies signed with HMAC timestamps and rejected if tampered or dated in the future?",
+      "relevant": {
+        "src/auth/adminAuth.ts": 3,
+        "src/mcp/sseAuth.ts": 1
+      },
+      "targetSymbols": ["generateSessionToken", "verifySessionToken"]
+    },
+    {
+      "id": "sec-09-secret-scrubber",
+      "category": "bug_localization",
+      "query": "Which module scrubs AWS access keys, GitHub PATs, Slack tokens, JWTs, and private keys out of returned code snippets?",
+      "relevant": {
+        "src/security/SecretScrubber.ts": 3
+      },
+      "targetSymbols": ["SecretScrubber"]
+    },
+    {
+      "id": "sec-10-lock-contention",
+      "category": "bug_localization",
+      "query": "How does cross-process index file locking detect dead PIDs and apply a grace period before cleaning up stale lock files?",
+      "relevant": {
+        "src/utils/lock.ts": 3
+      },
+      "targetSymbols": ["withLock"]
+    },
+    {
+      "id": "arch-01-smart-topk-cutoff",
+      "category": "architecture_intent",
+      "query": "How does SearchService apply pre-rerank per-file candidate caps and smart TopK score floor/ratio/delta cutoffs?",
+      "relevant": {
+        "src/search/SearchService.ts": 3,
+        "src/search/config.ts": 2
+      },
+      "targetSymbols": ["applyPreRerankPerFileCap", "SearchService"]
+    },
+    {
+      "id": "arch-02-graph-expander-decay",
+      "category": "architecture_intent",
+      "query": "How does three-stage context expansion score neighbor chunks, breadcrumb siblings, and cross-file import definitions with decay factors?",
+      "relevant": {
+        "src/search/GraphExpander.ts": 3
+      },
+      "targetSymbols": ["GraphExpander"]
+    },
+    {
+      "id": "arch-03-context-packer-budget",
+      "category": "architecture_intent",
+      "query": "How are overlapping or adjacent code chunks merged per file and trimmed to fit maxSegmentsPerFile and maxTotalChars?",
+      "relevant": {
+        "src/search/ContextPacker.ts": 3
+      },
+      "targetSymbols": ["ContextPacker"]
+    },
+    {
+      "id": "arch-04-query-intent-routing",
+      "category": "architecture_intent",
+      "query": "How does query routing classify symbol lookup, path lookup, and conceptual queries to adjust vector, lexical, and path RRF weights?",
+      "relevant": {
+        "src/search/RetrievalPlan.ts": 3
+      },
+      "targetSymbols": ["buildRetrievalPlan"]
+    },
+    {
+      "id": "arch-05-fts-short-token-trigram",
+      "category": "architecture_intent",
+      "query": "How does SQLite FTS5 chunk search fall back to substring matching when trigram tokenization receives short 1-2 character identifiers?",
+      "relevant": {
+        "src/search/fts.ts": 3
+      },
+      "targetSymbols": ["searchChunksFts", "segmentQuery"]
+    },
+    {
+      "id": "arch-06-ast-semantic-splitter",
+      "category": "architecture_intent",
+      "query": "How does AST semantic chunking split oversized syntax nodes, maintain breadcrumbs, and perform gap-aware sibling merging?",
+      "relevant": {
+        "src/chunking/SemanticSplitter.ts": 3
+      },
+      "targetSymbols": ["SemanticSplitter"]
+    },
+    {
+      "id": "arch-07-ast-skeletonizer",
+      "category": "architecture_intent",
+      "query": "How does progressive AST skeleton compression fold method bodies while keeping function signatures and expand-chunk hints?",
+      "relevant": {
+        "src/chunking/skeletonizer.ts": 3
+      },
+      "targetSymbols": ["skeletonizeCode"]
+    },
+    {
+      "id": "arch-08-doctor-fts-consistency",
+      "category": "architecture_intent",
+      "query": "How does ace doctor audit orphan rows between files, chunks_fts, and vector_index_hash and repair index inconsistencies?",
+      "relevant": {
+        "src/search/chunkIndexConsistency.ts": 3
+      },
+      "targetSymbols": ["inspectChunkIndexConsistency", "repairChunkIndexConsistency"]
+    },
+    {
+      "id": "multi-01-request-config-isolation",
+      "category": "multi_file_edit",
+      "query": "How are per-request BYOK embedding and reranker headers validated and isolated in AsyncLocalStorage without mutating process.env?",
+      "technicalTerms": ["applyRequestOverrides", "runWithRequestConfig"],
+      "relevant": {
+        "src/cloud/overrides.ts": 3,
+        "src/cloud/requestConfig.ts": 3,
+        "src/config.ts": 2
+      },
+      "targetSymbols": ["applyRequestOverrides", "runWithRequestConfig", "getRuntimeConfigValue"]
+    },
+    {
+      "id": "multi-02-mcp-slim-registry-metrics",
+      "category": "multi_file_edit",
+      "query": "Where is the shared 6-tool MCP schema registry dispatched and measured for tools/list and response token overhead?",
+      "technicalTerms": ["MCP_TOOLS", "measureToolsListTokens"],
+      "relevant": {
+        "src/mcp/toolRegistry.ts": 3,
+        "src/mcp/tokenMetrics.ts": 3,
+        "src/mcp/server.ts": 1
+      },
+      "targetSymbols": ["dispatchMcpToolCall", "measureToolsListTokens", "measureToolResponseTokens"]
+    },
+    {
+      "id": "multi-03-structured-retrieval-expand",
+      "category": "multi_file_edit",
+      "query": "How does codebase-retrieval format line-span chunkId metadata in structuredContent so expand-chunk can slice exact line ranges?",
+      "technicalTerms": ["formatLineSpanChunkId", "parseChunkIdReference"],
+      "relevant": {
+        "src/mcp/tools/codebaseRetrieval.ts": 3,
+        "src/mcp/tools/expandChunk.ts": 3
+      },
+      "targetSymbols": ["formatRetrievalMcpResponse", "formatLineSpanChunkId", "parseChunkIdReference"]
+    },
+    {
+      "id": "multi-04-header-only-bearer-auth",
+      "category": "multi_file_edit",
+      "query": "How do Express HTTP MCP routes and serverless handlers reject query-string tokens and enforce strict Authorization Bearer headers?",
+      "technicalTerms": ["verifyHeaderAuth", "requireHeaderAuth"],
+      "relevant": {
+        "src/mcp/sseAuth.ts": 3,
+        "src/mcp/httpServer.ts": 2,
+        "api/mcp.ts": 2
+      },
+      "targetSymbols": ["verifyHeaderAuth", "requireHeaderAuth"]
+    },
+    {
+      "id": "multi-05-impact-graph-tool",
+      "category": "multi_file_edit",
+      "query": "How does codebase-impact resolve target symbols and traverse reverse dependency edges to rank direct and indirect affected tests?",
+      "technicalTerms": ["ImpactGraphService", "analyzeImpact"],
+      "relevant": {
+        "src/graph/ImpactGraphService.ts": 3,
+        "src/mcp/tools/codebaseImpact.ts": 2
+      },
+      "targetSymbols": ["ImpactGraphService", "handleCodebaseImpact"]
+    },
+    {
+      "id": "multi-06-savings-ledger-memory",
+      "category": "multi_file_edit",
+      "query": "How are four-layer agent memories and CCE token savings ledger estimates recorded into SQLite during retrieval?",
+      "technicalTerms": ["SavingsLedger", "MemoryService"],
+      "relevant": {
+        "src/ledger/SavingsLedger.ts": 3,
+        "src/memory/MemoryService.ts": 3,
+        "src/mcp/tools/codebaseRetrieval.ts": 1
+      },
+      "targetSymbols": ["SavingsLedger", "MemoryService"]
+    }
+  ]
+}

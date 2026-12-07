@@ -39,9 +39,10 @@
     "prepack": "pnpm build",
     "preinstall": "node scripts/check-node-version.js",
     "test:install:node24": "node tests/install/node24-smoke.mjs",
-    "test:benchmark": "tsx tests/benchmark/offline-benchmark.test.ts && tsx tests/benchmark/auto-tune.test.ts",
+    "test:benchmark": "tsx tests/benchmark/offline-benchmark.test.ts && tsx tests/benchmark/auto-tune.test.ts && tsx tests/benchmark/repro-benchmark.test.ts",
     "test:unit:all": "pnpm test && pnpm run test:benchmark",
     "benchmark:offline": "tsx src/search/eval/runOfflineBenchmark.ts tests/benchmark/fixtures/sample-offline-benchmark.jsonl --k 1,3,5",
+    "benchmark:repro": "tsx src/search/eval/runReproBenchmark.ts benchmarks/ace-self-benchmark.v1.json --k 1,3,5",
     "benchmark:tune": "tsx src/search/eval/runAutoTune.ts tests/benchmark/fixtures/sample-auto-tune-dataset.jsonl --target mrr --k 1,3,5 --top 3",
     "test:security-audit:postgres": "tsx --test tests/integration/security-audit-postgres.test.ts"
   },

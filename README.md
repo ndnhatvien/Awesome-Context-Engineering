@@ -446,9 +446,19 @@ pnpm test:benchmark                # Offline benchmark + auto-tuning
 
 ### Benchmark & Tuning
 ```bash
-pnpm benchmark:offline    # Recall@K / MRR / nDCG evaluation
-pnpm benchmark:tune       # Auto-tuning với RRF replay
+pnpm benchmark:repro      # Benchmark thực tế 24 truy vấn trên commit cố định vs rg baseline (100% offline)
+pnpm benchmark:repro -- --hybrid  # Chạy thêm full Vector + Reranker hybrid khi đã cấu hình key/local model
+pnpm benchmark:offline    # Đánh giá Recall@K / MRR / nDCG trên tập kết quả tĩnh
+pnpm benchmark:tune       # Auto-tuning trọng số RRF
 ```
+
+Kết quả tái chạy trên tập [`benchmarks/ace-self-benchmark.v1.json`](benchmarks/ace-self-benchmark.v1.json) (24 tác vụ thực trên snapshot commit `1e1a568` — 322 files, 2.752 AST chunks; báo cáo đầy đủ tại [`docs/benchmarks/ace-repro-benchmark.md`](docs/benchmarks/ace-repro-benchmark.md)):
+
+| Engine | MRR | Recall@3 | Recall@5 | nDCG@5 | TaskReady@4000t | Mean Tokens | Query p50 (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `rg-baseline` (đọc top-5 full files) | 0.518 | 0.389 | 0.542 | 0.430 | **37.5%** | 28,529 | ~197 |
+| `ace-lexical-packer` (offline AST + FTS5 + Packer) | 0.655 | 0.667 | 0.764 | 0.640 | **83.3%** | 3,761 (-86.8%) | ~116 |
+| `ace-skeleton` (offline + AST Skeleton folding) | 0.655 | 0.667 | 0.764 | 0.640 | **79.2%** | 2,519 (-91.2%) | ~117 |
 
 ### Local Development Setup
 ```bash

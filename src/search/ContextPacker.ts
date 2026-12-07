@@ -28,8 +28,7 @@ export class ContextPacker {
 
     // 2. 每个文件内合并区间 + 从原文件切片
     const db = initDb(this.projectId);
-    const result: Array<{ filePath: string; segments: Segment[] }> = [];
-    let totalChars = 0;
+    let contentMap: Map<string, string>;
 
     // 按文件最高得分排序
     const sortedFiles = Object.entries(byFile)
@@ -40,13 +39,20 @@ export class ContextPacker {
       }))
       .sort((a, b) => b.maxScore - a.maxScore);
 
-    // 性能优化：批量读取所有文件内容（N 次 SELECT → 1 次）
-    const allFilePaths = sortedFiles.map((f) => f.filePath);
-    const placeholders = allFilePaths.map(() => '?').join(',');
-    const rows = db
-      .prepare(`SELECT path, content FROM files WHERE path IN (${placeholders})`)
-      .all(...allFilePaths) as Array<{ path: string; content: string }>;
-    const contentMap = new Map(rows.map((r) => [r.path, r.content]));
+    try {
+      // 性能优化：批量读取所有文件内容（N 次 SELECT → 1 次）
+      const allFilePaths = sortedFiles.map((f) => f.filePath);
+      const placeholders = allFilePaths.map(() => '?').join(',');
+      const rows = db
+        .prepare(`SELECT path, content FROM files WHERE path IN (${placeholders})`)
+        .all(...allFilePaths) as Array<{ path: string; content: string }>;
+      contentMap = new Map(rows.map((r) => [r.path, r.content]));
+    } finally {
+      db.close();
+    }
+
+    const result: Array<{ filePath: string; segments: Segment[] }> = [];
+    let totalChars = 0;
 
     for (const { filePath, chunks: fileChunks } of sortedFiles) {
       // 从批量结果中获取文件内容
