@@ -12,9 +12,9 @@
  */
 
 import { type EmbeddingConfig, getEmbeddingConfig } from '../config.js';
+import { pinnedFetch } from '../security/pinnedFetch.js';
 import { logger } from '../utils/logger.js';
 import { EmbeddingCache } from './embeddingCache.js';
-import { pinnedFetch } from '../security/pinnedFetch.js';
 
 /** Embedding 请求体 */
 interface EmbeddingRequest {

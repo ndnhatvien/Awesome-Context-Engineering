@@ -1,12 +1,10 @@
 /**
- * Lightweight, zero-dependency Supabase Client
- *
- * Communicates with Supabase PostgREST endpoints using native fetch.
- * Fully compatible with Vercel Serverless / Edge / Node runtimes.
+ * Lightweight, zero-dependency Supabase Client.
+ * Uses a Node.js HTTPS transport with DNS-pinned outbound connections.
  */
 
-import type { SupabaseConfig } from './types.js';
 import { pinnedFetch } from '../../security/pinnedFetch.js';
+import type { SupabaseConfig } from './types.js';
 
 export class SupabaseClient {
   private readonly baseUrl: string;

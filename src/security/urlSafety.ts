@@ -104,8 +104,12 @@ export async function resolveOutboundProviderUrl(
   }
 
   const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  const configuredHosts = options.allowedHosts ??
-    (process.env.ACE_ALLOWED_PROVIDER_HOSTS ?? '').split(',').map((host) => host.trim()).filter(Boolean);
+  const configuredHosts =
+    options.allowedHosts ??
+    (process.env.ACE_ALLOWED_PROVIDER_HOSTS ?? '')
+      .split(',')
+      .map((host) => host.trim())
+      .filter(Boolean);
   const allowedHosts = [...DEFAULT_ALLOWED_HOSTS, ...configuredHosts];
 
   if (
@@ -121,7 +125,8 @@ export async function resolveOutboundProviderUrl(
     throw new Error('Invalid request URL');
   }
 
-  const lookup = options.lookup ??
+  const lookup =
+    options.lookup ??
     (async (host: string) => dnsLookup(host, { all: true, verbatim: true }));
   let addresses: ResolvedAddress[];
   try {

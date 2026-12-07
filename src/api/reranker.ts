@@ -5,8 +5,8 @@
  */
 
 import { getRerankerConfig, type RerankerConfig } from '../config.js';
-import { logger } from '../utils/logger.js';
 import { pinnedFetch } from '../security/pinnedFetch.js';
+import { logger } from '../utils/logger.js';
 
 /** Rerank 请求体 */
 interface RerankRequest {
