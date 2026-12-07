@@ -51,7 +51,7 @@ export async function fetchPinnedHttps(
     ...options,
     lookup: options.lookup ?? (async (hostname) =>
       dnsLookup(hostname, { all: true, verbatim: true })),
-    allowQuery: true,
+    allowQuery: options.allowQuery ?? false,
   });
   const address = resolved.addresses[0];
   if (!address) throw new Error('No validated outbound address');

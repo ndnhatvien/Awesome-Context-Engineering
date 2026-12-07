@@ -14,6 +14,7 @@ import type { Request, Response } from 'express';
 import { Router } from 'express';
 import { logger } from '../utils/logger.js';
 import type { AuthenticatedRequest } from './sseAuth.js';
+import { fetchPinnedHttps } from '../security/pinnedFetch.js';
 
 // ===========================================
 // 安全规则定义
@@ -924,7 +925,7 @@ export function createAgentRoutes(): Router {
         headers.Authorization = `Bearer ${target_token}`;
       }
 
-      const response = await fetch(target_url, {
+      const response = await fetchPinnedHttps(target_url, {
         method: 'POST',
         headers,
         body: JSON.stringify(rpcPayload),

@@ -52,7 +52,7 @@ export class SupabaseClient {
         body: JSON.stringify(params),
         signal: controller.signal,
         redirect: 'error',
-      });
+      }, { allowQuery: true });
 
       if (!response.ok) {
         const errorText = await response.text();
@@ -91,7 +91,7 @@ export class SupabaseClient {
         body: JSON.stringify(rows),
         signal: controller.signal,
         redirect: 'error',
-      });
+      }, { allowQuery: true });
 
       if (!response.ok) {
         const errorText = await response.text();
@@ -122,7 +122,7 @@ export class SupabaseClient {
         headers: this.getHeaders(),
         signal: controller.signal,
         redirect: 'error',
-      });
+      }, { allowQuery: true });
 
       if (!response.ok) {
         const errorText = await response.text();
@@ -153,7 +153,7 @@ export class SupabaseClient {
         headers: this.getHeaders(),
         signal: controller.signal,
         redirect: 'error',
-      });
+      }, { allowQuery: true });
 
       if (!response.ok) {
         const errorText = await response.text();
@@ -185,7 +185,7 @@ export class SupabaseClient {
         headers: this.getHeaders({ Prefer: 'count=exact' }),
         signal: controller.signal,
         redirect: 'error',
-      });
+      }, { allowQuery: true });
 
       const contentRange = response.headers.get('content-range');
       if (contentRange) {

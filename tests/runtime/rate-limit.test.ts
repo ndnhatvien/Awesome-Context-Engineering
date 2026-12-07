@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { checkRateLimit } from '../../src/security/rateLimit.js';
+import { setPinnedFetchTransportForTests } from '../../src/security/pinnedFetch.js';
+
+setPinnedFetchTransportForTests((input, init) => globalThis.fetch(input, init));
 
 const originalFetch = globalThis.fetch;
 const originalUrl = process.env.UPSTASH_REDIS_REST_URL;

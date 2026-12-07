@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { fetchPinnedHttps } from './pinnedFetch.js';
 
 export type RateLimitPolicy = {
   name: 'search' | 'mcp' | 'tokens';
@@ -61,7 +62,7 @@ export async function checkRateLimit(
   const endpoint = `${config.url}/eval/${encodeURIComponent(FIXED_WINDOW_SCRIPT)}/1/${encodeURIComponent(key)}/${policy.windowSeconds}`;
 
   try {
-    const response = await fetch(endpoint, {
+    const response = await fetchPinnedHttps(endpoint, {
       method: 'POST',
       headers: { Authorization: `Bearer ${config.token}` },
       signal: AbortSignal.timeout(2500),
