@@ -152,6 +152,7 @@ export default async function handler(
   }
 
   if (req.method === 'POST') {
+    writeSecurityAuditEvent({ surface: 'mcp_api', action: 'authentication', outcome: 'success', reason: 'token_created', actorId: auth!.userId });
     const rate = await checkRateLimit(auth!.userId, 'mcp');
     if (!rate.allowed) {
       writeSecurityAuditEvent({
@@ -345,6 +346,7 @@ export default async function handler(
         }),
       );
     } catch (err) {
+    writeSecurityAuditEvent({ surface: 'mcp_api', action: 'request_validation', outcome: 'failure', reason: 'internal_error', actorId: auth?.userId });
       const error = err as Error;
       logger.error({ error: error.message, stack: error.stack }, 'MCP serverless invocation error');
       res.setHeader('Content-Type', 'application/json');
