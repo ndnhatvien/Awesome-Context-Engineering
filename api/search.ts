@@ -6,6 +6,7 @@ import { applyRequestOverrides } from '../src/cloud/overrides.js';
 import { runWithRequestConfig } from '../src/cloud/requestConfig.js';
 import { handleCodebaseRetrieval } from '../src/mcp/tools/codebaseRetrieval.js';
 import { logger } from '../src/utils/logger.js';
+import { checkRateLimit } from '../src/security/rateLimit.js';
 
 async function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -51,6 +52,21 @@ export default async function handler(
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Cache-Control', 'no-store');
     res.end(JSON.stringify({ error: 'UNAUTHORIZED', message: 'Valid Bearer token required' }));
+    return;
+  }
+
+  const auth = verifyHeaderAuth(req as unknown as Request);
+  const rate = await checkRateLimit(auth!.userId, 'search');
+  if (!rate.allowed) {
+    res.statusCode = rate.unavailable ? 503 : 429;
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Cache-Control', 'no-store');
+    if (!rate.unavailable) res.setHeader('Retry-After', String(rate.retryAfterSeconds));
+    res.end(JSON.stringify({
+      error: rate.unavailable ? 'RATE_LIMITER_UNAVAILABLE' : 'RATE_LIMIT_EXCEEDED',
+      message: rate.unavailable ? 'Request protection is temporarily unavailable' : 'Too many requests',
+      ...(rate.unavailable ? {} : { retryAfterSeconds: rate.retryAfterSeconds }),
+    }));
     return;
   }
 
