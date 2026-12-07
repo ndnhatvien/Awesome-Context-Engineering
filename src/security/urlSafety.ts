@@ -1,8 +1,8 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 
-type ResolvedAddress = { address: string; family: number };
-type Lookup = (hostname: string) => Promise<ResolvedAddress[]>;
+export type ResolvedAddress = { address: string; family: number };
+export type Lookup = (hostname: string) => Promise<ResolvedAddress[]>;
 
 const blockedIpv4Addresses = new BlockList();
 const blockedIpv6Addresses = new BlockList();
@@ -75,10 +75,15 @@ export function isPublicAddress(address: string): boolean {
 }
 
 function hostIsAllowed(hostname: string, allowedHosts: string[]): boolean {
-  const host = hostname.toLowerCase().replace(/\.$/, '');
+  const host = hostname.toLowerCase().replace(/\\.$/, '');
   return allowedHosts.some((entry) => {
-    const allowed = entry.trim().toLowerCase().replace(/^\*\./, '').replace(/\.$/, '');
-    return allowed.length > 0 && (host === allowed || host.endsWith(`.${allowed}`));
+    const normalized = entry.trim().toLowerCase().replace(/\\.$/, '');
+    if (!normalized) return false;
+    if (normalized.startsWith('*.')) {
+      const suffix = normalized.slice(2);
+      return host.endsWith(`.${suffix}`) && host !== suffix;
+    }
+    return host === normalized;
   });
 }
 

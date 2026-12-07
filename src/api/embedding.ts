@@ -14,6 +14,7 @@
 import { type EmbeddingConfig, getEmbeddingConfig } from '../config.js';
 import { logger } from '../utils/logger.js';
 import { EmbeddingCache } from './embeddingCache.js';
+import { pinnedFetch } from '../security/pinnedFetch.js';
 
 /** Embedding 请求体 */
 interface EmbeddingRequest {
@@ -1014,7 +1015,7 @@ export class EmbeddingClient {
       encoding_format: 'float',
     };
 
-    const response = await fetch(this.config.baseUrl, {
+    const response = await pinnedFetch(this.config.baseUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

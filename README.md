@@ -508,3 +508,10 @@ Before production: apply all migrations; set Supabase service-role credentials a
 The serverless Search and MCP POST handlers parse request bodies through a shared bounded JSON parser. The maximum decoded JSON body is 1 MiB for both streamed and framework-preparsed bodies. The parser rejects oversized `Content-Length` before buffering, enforces the same byte ceiling while streaming (including chunked requests), rejects malformed JSON and non-object roots, and returns stable 413/400 errors without echoing request content. MCP additionally validates the JSON-RPC 2.0 envelope before dispatch. The token endpoint retains its stricter 16 KiB body limit.
 
 The limit is an application-level guard; configure the hosting platform's request/body limits as an additional outer boundary. Do not raise this ceiling without reviewing memory pressure and tool argument limits. This phase currently hardens Search/MCP request parsing; it does not yet solve DNS rebinding in outbound provider connections or replace platform-level egress controls.
+
+
+### Phase 2.2 — SSRF DNS Rebinding & Outbound Connection Pinning
+
+Outbound Embedding, Reranker, and Supabase PostgREST requests use the Node HTTPS transport in `src/security/pinnedFetch.ts`. The transport resolves the destination once, validates every A/AAAA answer against the public-address policy, and pins the HTTPS agent's DNS lookup callback to the selected validated IP. TLS certificate verification and SNI continue to use the original hostname. The transport does not follow redirects, so a provider cannot redirect a credential-bearing request to a different host or address. Responses are capped at 32 MiB.
+
+Host allowlists now distinguish exact entries from wildcard entries: an exact hostname authorizes only that hostname; `*.example.com` authorizes subdomains but not the apex. Custom providers still require explicit `ACE_ALLOWED_PROVIDER_HOSTS` entries. This is application-level destination pinning; production environments should additionally enforce network egress policies at the hosting/VPC layer. This transport targets the Node.js runtime and is not intended for Edge runtimes.

@@ -6,6 +6,7 @@
  */
 
 import type { SupabaseConfig } from './types.js';
+import { pinnedFetch } from '../../security/pinnedFetch.js';
 
 export class SupabaseClient {
   private readonly baseUrl: string;
@@ -45,7 +46,7 @@ export class SupabaseClient {
     timer.unref?.();
 
     try {
-      const response = await fetch(url, {
+      const response = await pinnedFetch(url, {
         method: 'POST',
         headers: this.getHeaders(),
         body: JSON.stringify(params),
@@ -83,7 +84,7 @@ export class SupabaseClient {
       : 'return=representation';
 
     try {
-      const response = await fetch(url, {
+      const response = await pinnedFetch(url, {
         method: 'POST',
         headers: this.getHeaders({ Prefer: prefer }),
         body: JSON.stringify(rows),
@@ -114,7 +115,7 @@ export class SupabaseClient {
     timer.unref?.();
 
     try {
-      const response = await fetch(url, {
+      const response = await pinnedFetch(url, {
         method: 'GET',
         headers: this.getHeaders(),
         signal: controller.signal,
@@ -144,7 +145,7 @@ export class SupabaseClient {
     timer.unref?.();
 
     try {
-      const response = await fetch(url, {
+      const response = await pinnedFetch(url, {
         method: 'DELETE',
         headers: this.getHeaders(),
         signal: controller.signal,
@@ -175,7 +176,7 @@ export class SupabaseClient {
     timer.unref?.();
 
     try {
-      const response = await fetch(url, {
+      const response = await pinnedFetch(url, {
         method: 'HEAD',
         headers: this.getHeaders({ Prefer: 'count=exact' }),
         signal: controller.signal,
