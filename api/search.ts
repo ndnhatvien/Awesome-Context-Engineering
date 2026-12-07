@@ -1,4 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Request } from 'express';
+import { verifyHeaderAuth } from '../src/mcp/sseAuth.js';
 import '../src/config.js';
 import { applyRequestOverrides } from '../src/cloud/overrides.js';
 import { runWithRequestConfig } from '../src/cloud/requestConfig.js';
@@ -41,6 +43,15 @@ export default async function handler(
     res.statusCode = 405;
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ error: 'Method Not Allowed, use POST' }));
+    return;
+  }
+
+  const auth = verifyHeaderAuth(req as unknown as Request);
+  if (!auth) {
+    res.statusCode = 401;
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(JSON.stringify({ error: 'UNAUTHORIZED', message: 'Valid Bearer token required' }));
     return;
   }
 
