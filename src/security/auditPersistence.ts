@@ -21,6 +21,8 @@ function getAuditRpcConfig(): { url: string; key: string } | null {
   return { url: parsed.origin, key };
 }
 
+class RetryableAuditError extends Error {}
+
 function isRetryableStatus(status: number): boolean {
   return status === 408 || status === 425 || status === 429 || status >= 500;
 }
@@ -69,12 +71,12 @@ export async function persistSecurityAuditEvent(event: SecurityAuditEvent): Prom
       );
 
       if (!response.ok) {
-        const error = new Error(
-          `Security audit persistence failed (HTTP ${response.status})`,
-        );
-        if (!isRetryableStatus(response.status) || attempt === MAX_ATTEMPTS) {
-          throw error;
+        const message = `Security audit persistence failed (HTTP ${response.status})`;
+        if (!isRetryableStatus(response.status)) {
+          throw new Error(message);
         }
+        const error = new RetryableAuditError(message);
+        if (attempt === MAX_ATTEMPTS) throw error;
         lastError = error;
       } else {
         const result: unknown = await response.json();
@@ -90,7 +92,16 @@ export async function persistSecurityAuditEvent(event: SecurityAuditEvent): Prom
         return true;
       }
     } catch (error) {
-      const normalized = error instanceof Error ? error : new Error('Unknown audit persistence error');
+      const normalized = error instanceof Error
+        ? error
+        : new Error('Unknown audit persistence error');
+      if (
+        !(normalized instanceof RetryableAuditError) &&
+        !(error instanceof TypeError) &&
+        !(error instanceof DOMException && error.name === 'AbortError')
+      ) {
+        throw normalized;
+      }
       if (attempt === MAX_ATTEMPTS) throw normalized;
       lastError = normalized;
     } finally {
