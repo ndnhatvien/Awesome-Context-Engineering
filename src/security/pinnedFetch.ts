@@ -5,6 +5,14 @@ import type { UrlSafetyOptions } from './urlSafety.js';
 import { resolveOutboundProviderUrl } from './urlSafety.js';
 
 const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
+
+type TestTransport = (input: string | URL, init?: RequestInit) => Promise<Response>;
+let testTransport: TestTransport | undefined;
+
+/** Internal test seam; not re-exported from the package entry point. */
+export function setPinnedFetchTransportForTests(transport?: TestTransport): void {
+  testTransport = transport;
+}
 type ResolvedAddress = { address: string; family: number };
 
 export function createPinnedLookup(address: ResolvedAddress): LookupFunction {
@@ -30,6 +38,7 @@ export async function fetchPinnedHttps(
   options: UrlSafetyOptions = {},
 ): Promise<Response> {
   const target = input instanceof URL ? input.toString() : input;
+  if (testTransport) return testTransport(target, { ...init, redirect: 'error' });
   const resolved = await resolveOutboundProviderUrl(target, {
     ...options,
     lookup: options.lookup ?? (async (hostname) =>

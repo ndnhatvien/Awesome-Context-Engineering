@@ -6,6 +6,9 @@ import {
   type SecurityAuditEvent,
 } from '../../src/security/auditLog.js';
 import {
+import { setPinnedFetchTransportForTests } from '../../src/security/pinnedFetch.js';
+
+setPinnedFetchTransportForTests((input, init) => globalThis.fetch(input, init));
   persistSecurityAuditEvent,
   verifyPersistedSecurityAuditChain,
 } from '../../src/security/auditPersistence.js';

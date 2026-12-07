@@ -5,6 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { EmbeddingClient } from '../../src/api/embedding.js';
 import { EmbeddingCache } from '../../src/api/embeddingCache.js';
+import { setPinnedFetchTransportForTests } from '../../src/security/pinnedFetch.js';
+
+setPinnedFetchTransportForTests((input, init) => globalThis.fetch(input, init));
 
 const testCacheBaseDir = fsSync.mkdtempSync(path.join(os.tmpdir(), 'cr-client-cache-'));
 

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { getRerankerClient, RerankerClient, resetRerankerClient } from '../../src/api/reranker.js';
+import { setPinnedFetchTransportForTests } from '../../src/security/pinnedFetch.js';
+
+setPinnedFetchTransportForTests((input, init) => globalThis.fetch(input, init));
 
 const MULTI_KEY_CONFIG = {
   apiKey: 'rk-1',

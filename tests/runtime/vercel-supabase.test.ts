@@ -13,6 +13,9 @@ import { SupabaseClient } from '../../src/cloud/supabase/supabaseClient.js';
 import { SupabaseVectorStore } from '../../src/cloud/supabase/SupabaseVectorStore.js';
 import { getSupabaseConfig, isSupabaseMode } from '../../src/config.js';
 import type { ChunkRecord } from '../../src/vectorStore/index.js';
+import { setPinnedFetchTransportForTests } from '../../src/security/pinnedFetch.js';
+
+setPinnedFetchTransportForTests((input, init) => globalThis.fetch(input, init));
 
 // Serverless API tests use a deterministic shared-store stub; production never bypasses Redis.
 process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
