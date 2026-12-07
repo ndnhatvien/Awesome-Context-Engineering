@@ -188,6 +188,26 @@ export default async function handler(
 
         // Provider credentials are isolated to this invocation.
         const requestOverrides = applyRequestOverrides(req.headers, toolArgs);
+        const supportedTools = [
+          'codebase-retrieval',
+          'expand-chunk',
+          'agent-memory',
+          'generate-commit-message',
+          'codebase-impact',
+          'detect-tasks',
+        ];
+        if (!toolName || !supportedTools.includes(toolName)) {
+          res.statusCode = 404;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              id,
+              error: { code: -32601, message: `Tool '${toolName}' not found` },
+            }),
+          );
+          return;
+        }
 
         let toolResult: { content: Array<{ type: 'text'; text: string }>; isError?: boolean };
 
