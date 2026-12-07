@@ -3,6 +3,7 @@ import type { Request } from 'express';
 import '../src/config.js';
 import { verifyRequestAuth } from '../src/mcp/sseAuth.js';
 import { checkRateLimit } from '../src/security/rateLimit.js';
+import { writeSecurityAuditEvent } from '../src/security/auditLog.js';
 
 interface CreateTokenBody {
   userId?: unknown;
@@ -94,12 +95,20 @@ export default async function handler(
 
   const auth = getAuthenticatedUser(req);
   if (!auth) {
+    writeSecurityAuditEvent({ surface: 'token_api', action: 'authentication', outcome: 'denied', reason: 'missing_or_invalid_credential' });
     sendJson(res, 401, { error: 'UNAUTHORIZED', message: 'Bearer token required' });
     return;
   }
 
   const rate = await checkRateLimit(auth.userId, 'tokens');
   if (!rate.allowed) {
+    writeSecurityAuditEvent({
+      surface: 'token_api',
+      action: 'rate_limit',
+      outcome: rate.unavailable ? 'unavailable' : 'throttled',
+      reason: rate.unavailable ? 'rate_limiter_unavailable' : 'rate_limit_exceeded',
+      actorId: auth.userId,
+    });
     if (!rate.unavailable) res.setHeader('Retry-After', String(rate.retryAfterSeconds));
     sendJson(res, rate.unavailable ? 503 : 429, {
       error: rate.unavailable ? 'RATE_LIMITER_UNAVAILABLE' : 'RATE_LIMIT_EXCEEDED',
@@ -127,6 +136,7 @@ export default async function handler(
     }
 
     if (body.userId !== undefined && body.userId !== auth.userId) {
+      writeSecurityAuditEvent({ surface: 'token_api', action: 'authorization', outcome: 'denied', reason: 'identity_mismatch', actorId: auth.userId });
       sendJson(res, 403, { error: 'FORBIDDEN', message: 'Tokens can only be created for the authenticated user' });
       return;
     }
@@ -162,6 +172,7 @@ export default async function handler(
         description: description || undefined,
         expiresInDays,
       });
+      writeSecurityAuditEvent({ surface: 'token_api', action: 'token_create', outcome: 'success', reason: 'token_created', actorId: auth.userId });
       sendJson(res, 201, {
         success: true,
         token: created.token,
@@ -189,7 +200,9 @@ export default async function handler(
     }
     try {
       const { listTokens } = await import('../src/auth/tokenManager.js');
-      sendJson(res, 200, { success: true, tokens: listTokens(auth.userId) });
+      const tokens = listTokens(auth.userId);
+      writeSecurityAuditEvent({ surface: 'token_api', action: 'token_list', outcome: 'success', reason: 'token_listed', actorId: auth.userId });
+      sendJson(res, 200, { success: true, tokens });
     } catch {
       sendJson(res, 500, { error: 'TOKEN_LIST_FAILED' });
     }
@@ -207,6 +220,13 @@ export default async function handler(
     try {
       const { revokeToken } = await import('../src/auth/tokenManager.js');
       const success = revokeToken(requestedTokenId, auth.userId);
+      writeSecurityAuditEvent({
+        surface: 'token_api',
+        action: 'token_revoke',
+        outcome: success ? 'success' : 'denied',
+        reason: success ? 'token_revoked' : 'token_not_found_or_not_owned',
+        actorId: auth.userId,
+      });
       // Return the same response for missing and foreign tokens to avoid ID probing.
       sendJson(res, 200, { success });
     } catch {
