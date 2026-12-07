@@ -522,3 +522,8 @@ Provider-facing Embedding and Reranker requests, plus the Supabase REST client, 
 Embedding, Reranker, Supabase REST, and security-audit RPC requests use a dedicated HTTPS transport. For each request it resolves the approved hostname once, rejects the entire answer set if any address is non-public or has a family mismatch, selects a validated address, and supplies that address through the actual TLS socket's DNS lookup callback. TLS SNI and the HTTP Host header remain bound to the approved hostname. Each request uses a fresh socket, does not follow redirects, and caps buffered response bodies at 32 MiB. Plain allowlist entries match exact hostnames; subdomains require an explicit `*.` entry.
 
 This is application-level DNS pinning for the listed outbound clients. Network egress policy remains required defense in depth, especially for deployment-specific routes, runtime-level proxies, and any outbound client not routed through `fetchPinnedHttps`. The transport accepts string/byte request bodies only; callers needing streaming uploads require a separately reviewed implementation.
+
+
+### Phase 2 — API response headers and CORS
+
+Vercel responses receive `nosniff`, clickjacking protection, a restrictive referrer policy, a permissions policy, HSTS, and a minimal CSP (`frame-ancestors 'none'; object-src 'none'; base-uri 'self'`). API handlers also set `Cache-Control: no-store`. Cross-origin browser access is disabled by default; configure `ACE_CORS_ALLOWED_ORIGINS` as a comma-separated list of exact HTTPS origins (HTTP localhost is accepted for development). Wildcards and credentialed CORS are not supported. Direct non-browser API clients are unaffected by CORS.

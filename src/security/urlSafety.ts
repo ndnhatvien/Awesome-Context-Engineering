@@ -61,6 +61,7 @@ const DEFAULT_ALLOWED_HOSTS = [
   '*.supabase.co',
   '*.openai.azure.com',
   '*.upstash.io',
+  '*.upstash.com',
 ];
 
 export type UrlSafetyOptions = {
