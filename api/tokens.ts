@@ -100,6 +100,7 @@ export default async function handler(
     return;
   }
 
+  writeSecurityAuditEvent({ surface: 'token_api', action: 'authentication', outcome: 'success', reason: 'token_created', actorId: auth.userId });
   const rate = await checkRateLimit(auth.userId, 'tokens');
   if (!rate.allowed) {
     writeSecurityAuditEvent({
