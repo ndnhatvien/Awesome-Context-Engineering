@@ -510,11 +510,10 @@ The serverless Search and MCP POST handlers parse request bodies through a share
 The limit is an application-level guard; configure the hosting platform's request/body limits as an additional outer boundary. Do not raise this ceiling without reviewing memory pressure and tool argument limits. This phase currently hardens Search/MCP request parsing; it does not yet solve DNS rebinding in outbound provider connections or replace platform-level egress controls.
 
 
-### SSRF Egress Status — Redirect Protection
+### SSRF Egress Status — DNS pinning
 
-Provider-facing Embedding and Reranker requests, plus the Supabase REST client, now use `redirect: 'error'`. This prevents an allowlisted HTTPS provider from redirecting a request to an unvalidated destination. Regression assertions cover the provider clients.
+The server-side Embedding, Reranker, Supabase REST, audit RPC, Upstash limiter, commit-message, and remote-agent clients use the pinned HTTPS transport. It validates every DNS answer, pins a checked public IP to the actual TLS socket lookup, retains the hostname for SNI/Host, rejects redirects, and rejects private/special-use destinations. Network egress restrictions remain required defense in depth; other clients must not bypass this transport.
 
-**DNS rebinding is not yet fully mitigated at the transport layer.** `validateOutboundProviderUrl()` resolves and checks the hostname before request configuration is accepted, but the native Fetch transport performs its own connection-time resolution. A DNS answer can therefore change between validation and connection. Until a DNS-pinned HTTPS transport is implemented and verified, production deployments must enforce outbound egress controls at the network/runtime layer: permit only required provider destinations and deny loopback, private, link-local, metadata-service, multicast, and reserved IPv4/IPv6 ranges. Do not treat hostname validation alone as a complete SSRF boundary.
 
 
 ### Phase 2 — DNS-pinned outbound HTTPS transport

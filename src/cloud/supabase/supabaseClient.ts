@@ -49,12 +49,12 @@ export class SupabaseClient {
       const response = await fetchPinnedHttps(
         url,
         {
-        method: 'POST',
-        headers: this.getHeaders(),
-        body: JSON.stringify(params),
-        signal: controller.signal,
-        redirect: 'error',
-      },
+          method: 'POST',
+          headers: this.getHeaders(),
+          body: JSON.stringify(params),
+          signal: controller.signal,
+          redirect: 'error',
+        },
         { allowQuery: true },
       );
 
@@ -92,12 +92,12 @@ export class SupabaseClient {
       const response = await fetchPinnedHttps(
         url,
         {
-        method: 'POST',
-        headers: this.getHeaders({ Prefer: prefer }),
-        body: JSON.stringify(rows),
-        signal: controller.signal,
-        redirect: 'error',
-      },
+          method: 'POST',
+          headers: this.getHeaders({ Prefer: prefer }),
+          body: JSON.stringify(rows),
+          signal: controller.signal,
+          redirect: 'error',
+        },
         { allowQuery: true },
       );
 
@@ -128,11 +128,11 @@ export class SupabaseClient {
       const response = await fetchPinnedHttps(
         url,
         {
-        method: 'GET',
-        headers: this.getHeaders(),
-        signal: controller.signal,
-        redirect: 'error',
-      },
+          method: 'GET',
+          headers: this.getHeaders(),
+          signal: controller.signal,
+          redirect: 'error',
+        },
         { allowQuery: true },
       );
 
@@ -163,11 +163,11 @@ export class SupabaseClient {
       const response = await fetchPinnedHttps(
         url,
         {
-        method: 'DELETE',
-        headers: this.getHeaders(),
-        signal: controller.signal,
-        redirect: 'error',
-      },
+          method: 'DELETE',
+          headers: this.getHeaders(),
+          signal: controller.signal,
+          redirect: 'error',
+        },
         { allowQuery: true },
       );
 
@@ -199,11 +199,11 @@ export class SupabaseClient {
       const response = await fetchPinnedHttps(
         url,
         {
-        method: 'HEAD',
-        headers: this.getHeaders({ Prefer: 'count=exact' }),
-        signal: controller.signal,
-        redirect: 'error',
-      },
+          method: 'HEAD',
+          headers: this.getHeaders({ Prefer: 'count=exact' }),
+          signal: controller.signal,
+          redirect: 'error',
+        },
         { allowQuery: true },
       );
 
