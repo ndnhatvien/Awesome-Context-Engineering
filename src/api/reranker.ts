@@ -82,12 +82,14 @@ export interface RerankOptions {
  * Reranker 客户端类
  */
 export class RerankerClient {
-  private config: RerankerConfig;\n  private readonly fetcher: typeof pinnedFetch;
+  private config: RerankerConfig;
+  private readonly fetcher: typeof pinnedFetch;
   private apiKeys: string[];
   private apiKeyCursor = 0;
 
-  constructor(config?: RerankerConfig) {
+  constructor(config?: RerankerConfig, fetcher: typeof pinnedFetch = pinnedFetch) {
     this.config = config || getRerankerConfig();
+    this.fetcher = fetcher;
 
     const configuredApiKeys = Array.isArray(this.config.apiKeys)
       ? this.config.apiKeys.map((key) => key?.trim()).filter((key): key is string => Boolean(key))

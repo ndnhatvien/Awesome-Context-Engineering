@@ -549,7 +549,8 @@ export function resetRateLimitController(): void {
  * Embedding 客户端类
  */
 export class EmbeddingClient {
-  private config: EmbeddingConfig;\n  private readonly fetcher: typeof pinnedFetch;
+  private config: EmbeddingConfig;
+  private readonly fetcher: typeof pinnedFetch;
   private readonly apiKeyPool: string[];
   private readonly rateLimitersByKey: Map<string, RateLimitController>;
   private nextApiKeyIndex = 0;
@@ -558,8 +559,9 @@ export class EmbeddingClient {
   /** 坏 Key 冷却时长 (5 分钟) */
   private readonly BAD_KEY_BAN_MS = 5 * 60 * 1000;
 
-  constructor(config?: EmbeddingConfig) {
+  constructor(config?: EmbeddingConfig, fetcher: typeof pinnedFetch = pinnedFetch) {
     this.config = config || getEmbeddingConfig();
+    this.fetcher = fetcher;
     this.apiKeyPool = this.buildApiKeyPool();
     this.rateLimitersByKey = this.buildRateLimitersByKey();
   }

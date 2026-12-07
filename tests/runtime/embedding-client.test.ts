@@ -3,10 +3,19 @@ import test from 'node:test';
 import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { EmbeddingClient } from '../../src/api/embedding.js';\nimport { pinnedFetch } from '../../src/security/pinnedFetch.js';
+import { EmbeddingClient } from '../../src/api/embedding.js';
+import { pinnedFetch } from '../../src/security/pinnedFetch.js';
 import { EmbeddingCache } from '../../src/api/embeddingCache.js';
 
-const testTransport: typeof pinnedFetch = (input, init) => globalThis.fetch(input, init);\n\nfunction createTestEmbeddingClient(config?: ConstructorParameters<typeof EmbeddingClient>[0]): EmbeddingClient {\n  return new EmbeddingClient(config, testTransport);\n}\n\nconst testCacheBaseDir = fsSync.mkdtempSync(path.join(os.tmpdir(), 'cr-client-cache-'));
+const testTransport: typeof pinnedFetch = (input, init) => globalThis.fetch(input, init);
+
+function createTestEmbeddingClient(
+  config?: ConstructorParameters<typeof EmbeddingClient>[0],
+): EmbeddingClient {
+  return new EmbeddingClient(config, testTransport);
+}
+
+const testCacheBaseDir = fsSync.mkdtempSync(path.join(os.tmpdir(), 'cr-client-cache-'));
 
 const TEST_CONFIG = {
   apiKey: 'test-api-key',

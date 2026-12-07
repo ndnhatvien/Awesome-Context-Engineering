@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getRerankerClient, RerankerClient, resetRerankerClient } from '../../src/api/reranker.js';\nimport { pinnedFetch } from '../../src/security/pinnedFetch.js';
+import { getRerankerClient, RerankerClient, resetRerankerClient } from '../../src/api/reranker.js';
+import { pinnedFetch } from '../../src/security/pinnedFetch.js';
 
-const testTransport: typeof pinnedFetch = (input, init) => globalThis.fetch(input, init);\n\nfunction createTestRerankerClient(config?: ConstructorParameters<typeof RerankerClient>[0]): RerankerClient {\n  return new RerankerClient(config, testTransport);\n}\n\nconst MULTI_KEY_CONFIG = {
+const testTransport: typeof pinnedFetch = (input, init) => globalThis.fetch(input, init);
+
+function createTestRerankerClient(
+  config?: ConstructorParameters<typeof RerankerClient>[0],
+): RerankerClient {
+  return new RerankerClient(config, testTransport);
+}
+
+const MULTI_KEY_CONFIG = {
   apiKey: 'rk-1',
   apiKeys: ['rk-1', 'rk-2'],
   baseUrl: 'https://example.com/rerank',
