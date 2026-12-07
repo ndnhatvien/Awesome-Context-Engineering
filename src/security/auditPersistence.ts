@@ -1,6 +1,8 @@
 import type { SecurityAuditEvent } from './auditLog.js';
 
 const REQUEST_TIMEOUT_MS = 4_000;
+const MAX_ATTEMPTS = 3;
+const RETRY_BASE_DELAY_MS = 150;
 
 function getAuditRpcConfig(): { url: string; key: string } | null {
   const url = process.env.SUPABASE_URL?.trim();
@@ -19,9 +21,22 @@ function getAuditRpcConfig(): { url: string; key: string } | null {
   return { url: parsed.origin, key };
 }
 
+function isRetryableStatus(status: number): boolean {
+  return status === 408 || status === 425 || status === 429 || status >= 500;
+}
+
+function retryDelay(attempt: number): number {
+  const exponential = RETRY_BASE_DELAY_MS * 2 ** (attempt - 1);
+  return exponential + Math.floor(Math.random() * RETRY_BASE_DELAY_MS);
+}
+
+function waitForRetry(delayMs: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, delayMs));
+}
+
 /**
- * Persist one bounded event using the database RPC. Hash-chain ordering and
- * atomicity are enforced inside PostgreSQL, not in an individual API process.
+ * Persist one bounded event using a stable event_id idempotency key.
+ * PostgreSQL serializes writers and deduplicates retries transactionally.
  */
 export async function persistSecurityAuditEvent(event: SecurityAuditEvent): Promise<boolean> {
   const config = getAuditRpcConfig();
@@ -32,29 +47,60 @@ export async function persistSecurityAuditEvent(event: SecurityAuditEvent): Prom
     return false;
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  timer.unref?.();
-  try {
-    const response = await fetch(`${config.url}/rest/v1/rpc/append_security_audit_event`, {
-      method: 'POST',
-      headers: {
-        apikey: config.key,
-        Authorization: `Bearer ${config.key}`,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({ p_event: event }),
-      signal: controller.signal,
-    });
-    if (!response.ok) {
-      // Do not include the response body: database errors may contain internals.
-      throw new Error(`Security audit persistence failed (HTTP ${response.status})`);
+  let lastError: Error | undefined;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    timer.unref?.();
+    try {
+      const response = await fetch(
+        `${config.url}/rest/v1/rpc/append_security_audit_event`,
+        {
+          method: 'POST',
+          headers: {
+            apikey: config.key,
+            Authorization: `Bearer ${config.key}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({ p_event: event }),
+          signal: controller.signal,
+        },
+      );
+
+      if (!response.ok) {
+        const error = new Error(
+          `Security audit persistence failed (HTTP ${response.status})`,
+        );
+        if (!isRetryableStatus(response.status) || attempt === MAX_ATTEMPTS) {
+          throw error;
+        }
+        lastError = error;
+      } else {
+        const result: unknown = await response.json();
+        if (
+          !result ||
+          typeof result !== 'object' ||
+          (result as { persisted?: unknown }).persisted !== true ||
+          typeof (result as { sequenceId?: unknown }).sequenceId !== 'number' &&
+            typeof (result as { sequenceId?: unknown }).sequenceId !== 'string'
+        ) {
+          throw new Error('Security audit persistence returned an invalid acknowledgement');
+        }
+        return true;
+      }
+    } catch (error) {
+      const normalized = error instanceof Error ? error : new Error('Unknown audit persistence error');
+      if (attempt === MAX_ATTEMPTS) throw normalized;
+      lastError = normalized;
+    } finally {
+      clearTimeout(timer);
     }
-    return true;
-  } finally {
-    clearTimeout(timer);
+
+    await waitForRetry(retryDelay(attempt));
   }
+
+  throw lastError ?? new Error('Security audit persistence exhausted retries');
 }
 
 export async function verifyPersistedSecurityAuditChain(): Promise<{
@@ -69,17 +115,20 @@ export async function verifyPersistedSecurityAuditChain(): Promise<{
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   timer.unref?.();
   try {
-    const response = await fetch(`${config.url}/rest/v1/rpc/verify_security_audit_chain`, {
-      method: 'POST',
-      headers: {
-        apikey: config.key,
-        Authorization: `Bearer ${config.key}`,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
+    const response = await fetch(
+      `${config.url}/rest/v1/rpc/verify_security_audit_chain`,
+      {
+        method: 'POST',
+        headers: {
+          apikey: config.key,
+          Authorization: `Bearer ${config.key}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: '{}',
+        signal: controller.signal,
       },
-      body: '{}',
-      signal: controller.signal,
-    });
+    );
     if (!response.ok) {
       throw new Error(`Security audit verification failed (HTTP ${response.status})`);
     }

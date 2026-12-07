@@ -65,6 +65,7 @@ test('Supabase persistence requires service-role credentials and HTTPS', async (
     url: process.env.SUPABASE_URL,
     key: process.env.SUPABASE_SERVICE_ROLE_KEY,
     required: process.env.ACE_AUDIT_PERSISTENCE_REQUIRED,
+    fetch: globalThis.fetch,
   };
   try {
     delete process.env.SUPABASE_URL;
@@ -84,5 +85,66 @@ test('Supabase persistence requires service-role credentials and HTTPS', async (
     else process.env.SUPABASE_SERVICE_ROLE_KEY = previous.key;
     if (previous.required === undefined) delete process.env.ACE_AUDIT_PERSISTENCE_REQUIRED;
     else process.env.ACE_AUDIT_PERSISTENCE_REQUIRED = previous.required;
+    globalThis.fetch = previous.fetch;
+  }
+});
+
+test('transient HTTP failures retry and accept the idempotent acknowledgement', async () => {
+  const previous = {
+    url: process.env.SUPABASE_URL,
+    key: process.env.SUPABASE_SERVICE_ROLE_KEY,
+    fetch: globalThis.fetch,
+  };
+  let calls = 0;
+  try {
+    process.env.SUPABASE_URL = 'https://supabase.example';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test';
+    globalThis.fetch = (async () => {
+      calls += 1;
+      if (calls === 1) return new Response('', { status: 503 });
+      return Response.json({
+        sequenceId: 12, entryHash: 'a'.repeat(64), persisted: true, duplicate: true,
+      });
+    }) as typeof fetch;
+    const event = createSecurityAuditEvent({
+      surface: 'token_api', action: 'token_create', outcome: 'success',
+      reason: 'token_created',
+    });
+    assert.equal(await persistSecurityAuditEvent(event), true);
+    assert.equal(calls, 2);
+  } finally {
+    if (previous.url === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = previous.url;
+    if (previous.key === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = previous.key;
+    globalThis.fetch = previous.fetch;
+  }
+});
+
+test('non-retryable client failures stop immediately', async () => {
+  const previous = {
+    url: process.env.SUPABASE_URL,
+    key: process.env.SUPABASE_SERVICE_ROLE_KEY,
+    fetch: globalThis.fetch,
+  };
+  let calls = 0;
+  try {
+    process.env.SUPABASE_URL = 'https://supabase.example';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test';
+    globalThis.fetch = (async () => {
+      calls += 1;
+      return new Response('', { status: 400 });
+    }) as typeof fetch;
+    await assert.rejects(() => persistSecurityAuditEvent(createSecurityAuditEvent({
+      surface: 'token_api', action: 'token_create', outcome: 'success',
+      reason: 'token_created',
+    })), /HTTP 400/);
+    assert.equal(calls, 1);
+  } finally {
+    if (previous.url === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = previous.url;
+    if (previous.key === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = previous.key;
+    globalThis.fetch = previous.fetch;
   }
 });
