@@ -254,7 +254,9 @@ export default async function handler(
           return;
         }
 
-        let toolResult: { content: Array<{ type: 'text'; text: string }>; isError?: boolean };
+        let toolResult: { content: Array<{ type: 'text'; text: string }>; isError?: boolean } = {
+          content: [],
+        };
 
         await runWithRequestConfig(requestOverrides, async () => {
         switch (toolName) {
