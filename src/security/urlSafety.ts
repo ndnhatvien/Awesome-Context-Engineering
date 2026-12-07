@@ -103,7 +103,7 @@ export async function validateOutboundProviderUrl(
     parsed.protocol !== 'https:' ||
     parsed.username ||
     parsed.password ||
-    parsed.port && parsed.port !== '443' ||
+    (parsed.port && parsed.port !== '443') ||
     parsed.search ||
     parsed.hash ||
     isIP(hostname) !== 0 ||
@@ -112,18 +112,15 @@ export async function validateOutboundProviderUrl(
     throw new Error('Invalid request URL');
   }
 
-  const lookup = options.lookup ?? (async (host: string) =>
-    dnsLookup(host, { all: true, verbatim: true }));
+  const lookup =
+    options.lookup ?? (async (host: string) => dnsLookup(host, { all: true, verbatim: true }));
   let addresses: ResolvedAddress[];
   try {
     addresses = await lookup(hostname);
   } catch {
     throw new Error('Invalid request URL');
   }
-  if (
-    addresses.length === 0 ||
-    addresses.some(({ address }) => !isPublicAddress(address))
-  ) {
+  if (addresses.length === 0 || addresses.some(({ address }) => !isPublicAddress(address))) {
     throw new Error('Invalid request URL');
   }
 
