@@ -37,9 +37,56 @@ export const expandChunkSchema = z.object({
 
 export type ExpandChunkInput = z.infer<typeof expandChunkSchema>;
 
-export async function handleExpandChunk(
-  input: ExpandChunkInput,
-): Promise<{ content: Array<{ type: 'text'; text: string }> }> {
+export interface ParsedChunkReference {
+  filePath: string;
+  startLine?: number;
+  endLine?: number;
+}
+
+/**
+ * 解析 chunk_id，支持：
+ * - 行区间格式: "src/utils.ts#L10-25" 或 "src/utils.ts#10-25"
+ * - 单行锚点: "src/utils.ts#L10"
+ * - 传统分片索引: "src/utils.ts#3"（仅提取文件路径，兼容旧格式）
+ */
+export function parseChunkIdReference(chunkId: string): ParsedChunkReference {
+  const trimmed = chunkId.trim();
+  const hashIndex = trimmed.lastIndexOf('#');
+  if (hashIndex <= 0) {
+    return { filePath: trimmed };
+  }
+
+  const filePath = trimmed.slice(0, hashIndex);
+  const suffix = trimmed.slice(hashIndex + 1).trim();
+
+  const spanMatch = suffix.match(/^L?(\d+)-L?(\d+)$/i);
+  if (spanMatch) {
+    const start = Number.parseInt(spanMatch[1], 10);
+    const end = Number.parseInt(spanMatch[2], 10);
+    return {
+      filePath,
+      startLine: Math.min(start, end),
+      endLine: Math.max(start, end),
+    };
+  }
+
+  const singleLineMatch = suffix.match(/^L(\d+)$/i);
+  if (singleLineMatch) {
+    const line = Number.parseInt(singleLineMatch[1], 10);
+    return {
+      filePath,
+      startLine: line,
+      endLine: line,
+    };
+  }
+
+  return { filePath };
+}
+
+export async function handleExpandChunk(input: ExpandChunkInput): Promise<{
+  content: Array<{ type: 'text'; text: string }>;
+  structuredContent?: Record<string, unknown>;
+}> {
   const { repo_path, chunk_id, file_path, start_line, end_line } = input;
 
   if (!chunk_id && !file_path) {
@@ -54,16 +101,20 @@ export async function handleExpandChunk(
   }
 
   let targetFilePath = file_path;
-  const targetStartLine = start_line;
-  const targetEndLine = end_line;
+  let targetStartLine = start_line;
+  let targetEndLine = end_line;
 
-  // 解析 chunk_id (格式如: "src/utils.ts#3")
+  // 解析 chunk_id（优先使用显式传入的 start_line / end_line，未传时回退到 chunk_id 中的行区间）
   if (chunk_id) {
-    const hashIndex = chunk_id.lastIndexOf('#');
-    if (hashIndex > 0) {
-      targetFilePath = chunk_id.slice(0, hashIndex);
-    } else if (!targetFilePath) {
-      targetFilePath = chunk_id;
+    const parsedRef = parseChunkIdReference(chunk_id);
+    if (parsedRef.filePath) {
+      targetFilePath = parsedRef.filePath;
+    }
+    if (targetStartLine === undefined && parsedRef.startLine !== undefined) {
+      targetStartLine = parsedRef.startLine;
+    }
+    if (targetEndLine === undefined && parsedRef.endLine !== undefined) {
+      targetEndLine = parsedRef.endLine;
     }
   }
 
@@ -153,6 +204,8 @@ export async function handleExpandChunk(
     'Expanded chunk retrieved',
   );
 
+  const normalizedRelativePath = targetFilePath.replace(/\\/g, '/');
+
   return {
     content: [
       {
@@ -160,5 +213,11 @@ export async function handleExpandChunk(
         text: `### 📂 Expanded Chunk: ${targetFilePath} (Lines ${sliceStart}-${sliceEnd} of ${totalLines})\n\n\`\`\`\n${formattedCode}\n\`\`\``,
       },
     ],
+    structuredContent: {
+      filePath: normalizedRelativePath,
+      startLine: sliceStart,
+      endLine: sliceEnd,
+      totalLines,
+    },
   };
 }

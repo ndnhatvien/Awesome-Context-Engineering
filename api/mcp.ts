@@ -2,16 +2,15 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Request } from 'express';
 import { verifyHeaderAuth } from '../src/mcp/sseAuth.js';
 import '../src/config.js';
+import { ZodError } from 'zod';
 import { applyRequestOverrides } from '../src/cloud/overrides.js';
 import { type RequestConfigOverrides, runWithRequestConfig } from '../src/cloud/requestConfig.js';
 import {
-  handleAgentMemory,
-  handleCodebaseImpact,
-  handleCodebaseRetrieval,
-  handleDetectTasks,
-  handleExpandChunk,
-  handleGenerateCommitMessage,
-} from '../src/mcp/tools/index.js';
+  dispatchMcpToolCall,
+  isKnownMcpTool,
+  MCP_TOOLS,
+  type McpToolCallResult,
+} from '../src/mcp/toolRegistry.js';
 import { writeSecurityAuditEvent } from '../src/security/auditLog.js';
 import { checkRateLimit } from '../src/security/rateLimit.js';
 import { parseBoundedJsonBody, RequestBodyError } from '../src/security/requestBody.js';
@@ -26,76 +25,6 @@ interface JsonRpcRequest {
     arguments?: Record<string, unknown>;
   };
 }
-
-const MCP_TOOLS = [
-  {
-    name: 'codebase-retrieval',
-    description:
-      'PRIMARY semantic code retrieval engine using hybrid vector + lexical recall, smart cutoff, and context packing.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        repo_path: {
-          type: 'string',
-          description: 'Absolute path or project identifier for repository.',
-        },
-        information_request: {
-          type: 'string',
-          description: 'Semantic intent or description of desired code logic.',
-        },
-        technical_terms: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'Exact identifiers or symbols to hard-filter.',
-        },
-        cost_aware_ranking: {
-          type: 'boolean',
-          description: 'Enable Value-per-Token density ranking (recommended).',
-        },
-      },
-      required: ['repo_path', 'information_request'],
-    },
-  },
-  {
-    name: 'expand-chunk',
-    description: 'Fetch complete uncompressed code block for a specific line span.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        file_path: { type: 'string' },
-        start_line: { type: 'number' },
-        end_line: { type: 'number' },
-      },
-      required: ['file_path', 'start_line', 'end_line'],
-    },
-  },
-  {
-    name: 'agent-memory',
-    description:
-      'Store or query persistent memories across agent sessions (failures, constraints, strategies, decisions).',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        action: { type: 'string', enum: ['record', 'query', 'working-context'] },
-        category: { type: 'string', enum: ['failure', 'constraint', 'strategy', 'decision'] },
-        title: { type: 'string' },
-        content: { type: 'string' },
-      },
-      required: ['action'],
-    },
-  },
-  {
-    name: 'generate-commit-message',
-    description: 'Generates semantic Git commit messages according to Conventional Commits.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        repo_path: { type: 'string' },
-      },
-      required: ['repo_path'],
-    },
-  },
-];
 
 /**
  * Vercel Serverless Function Handler for MCP Protocol
@@ -287,15 +216,7 @@ export default async function handler(
           res.end(JSON.stringify({ error: 'INVALID_PROVIDER_CONFIGURATION' }));
           return;
         }
-        const supportedTools = [
-          'codebase-retrieval',
-          'expand-chunk',
-          'agent-memory',
-          'generate-commit-message',
-          'codebase-impact',
-          'detect-tasks',
-        ];
-        if (!toolName || !supportedTools.includes(toolName)) {
+        if (!isKnownMcpTool(toolName)) {
           res.statusCode = 404;
           res.setHeader('Content-Type', 'application/json');
           res.end(
@@ -308,55 +229,27 @@ export default async function handler(
           return;
         }
 
-        let toolResult: { content: Array<{ type: 'text'; text: string }>; isError?: boolean } = {
-          content: [],
-        };
-
-        await runWithRequestConfig(requestOverrides, async () => {
-          switch (toolName) {
-            case 'codebase-retrieval':
-              toolResult = await handleCodebaseRetrieval(
-                toolArgs as Parameters<typeof handleCodebaseRetrieval>[0],
-              );
-              break;
-            case 'expand-chunk':
-              toolResult = await handleExpandChunk(
-                toolArgs as Parameters<typeof handleExpandChunk>[0],
-              );
-              break;
-            case 'agent-memory':
-              toolResult = await handleAgentMemory(
-                toolArgs as Parameters<typeof handleAgentMemory>[0],
-              );
-              break;
-            case 'generate-commit-message':
-              toolResult = await handleGenerateCommitMessage(
-                toolArgs as Parameters<typeof handleGenerateCommitMessage>[0],
-              );
-              break;
-            case 'codebase-impact':
-              toolResult = await handleCodebaseImpact(
-                toolArgs as Parameters<typeof handleCodebaseImpact>[0],
-              );
-              break;
-            case 'detect-tasks':
-              toolResult = await handleDetectTasks(
-                toolArgs as Parameters<typeof handleDetectTasks>[0],
-              );
-              break;
-            default:
-              res.statusCode = 404;
-              res.setHeader('Content-Type', 'application/json');
-              res.end(
-                JSON.stringify({
-                  jsonrpc: '2.0',
-                  id,
-                  error: { code: -32601, message: `Tool '${toolName}' not found` },
-                }),
-              );
-              return;
+        let toolResult: McpToolCallResult = { content: [] };
+        try {
+          await runWithRequestConfig(requestOverrides, async () => {
+            toolResult = await dispatchMcpToolCall(toolName, toolArgs);
+          });
+        } catch (err) {
+          if (err instanceof ZodError) {
+            res.statusCode = 400;
+            res.setHeader('Content-Type', 'application/json');
+            res.setHeader('Cache-Control', 'no-store');
+            res.end(
+              JSON.stringify({
+                jsonrpc: '2.0',
+                id,
+                error: { code: -32602, message: 'Invalid tool arguments' },
+              }),
+            );
+            return;
           }
-        });
+          throw err;
+        }
         res.setHeader('Content-Type', 'application/json');
         res.statusCode = 200;
         res.end(

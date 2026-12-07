@@ -26,6 +26,7 @@ import { SecretScrubber } from '../../security/SecretScrubber.js';
 import { logger } from '../../utils/logger.js';
 import { getConfigBaseDir, getDefaultEnvFilePath, getProjectDbPath } from '../../utils/paths.js';
 import type { ChunkRecord } from '../../vectorStore/index.js';
+import { measureToolResponseTokens } from '../tokenMetrics.js';
 
 // 工具 Schema (暴露给 LLM)
 
@@ -240,17 +241,20 @@ export function normalizeLanguageFilter(config: LanguageFilterConfig): string[] 
   return result.length > 0 ? result : undefined;
 }
 
-type ResponseMode = 'overview' | 'raw' | 'skeleton';
+export type ResponseMode = 'overview' | 'raw' | 'skeleton';
 
-interface ResponseFormatOptions {
+export interface ResponseFormatOptions {
   responseMode: ResponseMode;
   rawTopN: number;
   includeGlobs: string[];
   excludeGlobs: string[];
   rawCodeBlocks: RawCodeBlock[];
+  includeLanguages?: string[];
+  excludeLanguages?: string[];
+  sourceCodeOnly?: boolean;
 }
 
-interface RawCodeBlock {
+export interface RawCodeBlock {
   filePath: string;
   startLine: number;
   endLine: number;
@@ -259,6 +263,59 @@ interface RawCodeBlock {
   score: number;
   source: ScoredChunk['source'];
 }
+
+export interface RetrievalStructuredSegment {
+  chunkId: string;
+  startLine: number;
+  endLine: number;
+  breadcrumb?: string;
+}
+
+export interface RetrievalStructuredFile {
+  filePath: string;
+  language: string;
+  segments: RetrievalStructuredSegment[];
+}
+
+export interface RetrievalStructuredSeed {
+  chunkId: string;
+  filePath: string;
+  chunkIndex: number;
+  score: number;
+  source: ScoredChunk['source'];
+}
+
+export interface CodebaseRetrievalStructuredContent extends Record<string, unknown> {
+  mode: ResponseMode;
+  summary: {
+    seedCount: number;
+    fileCount: number;
+    segmentCount: number;
+  };
+  filters?: {
+    includeGlobs?: string[];
+    excludeGlobs?: string[];
+    includeLanguages?: string[];
+    excludeLanguages?: string[];
+    sourceCodeOnly?: boolean;
+  };
+  files: RetrievalStructuredFile[];
+  seeds: RetrievalStructuredSeed[];
+  tokenMetrics: {
+    textTokens: number;
+    structuredTokens: number;
+    totalResponseTokens: number;
+    baselineTokens?: number;
+    savedTokens?: number;
+    reductionPct?: number;
+  };
+}
+
+export type CodebaseRetrievalToolResponse = {
+  content: Array<{ type: 'text'; text: string }>;
+  structuredContent?: CodebaseRetrievalStructuredContent;
+  isError?: boolean;
+};
 
 /**
  * 确保默认 .env 文件存在
@@ -372,7 +429,7 @@ export async function handleCodebaseRetrieval(
   args: CodebaseRetrievalInput,
   configOverride: Partial<SearchConfig> = ZEN_CONFIG_OVERRIDE,
   onProgress?: ProgressCallback,
-): Promise<{ content: Array<{ type: 'text'; text: string }>; isError?: boolean }> {
+): Promise<CodebaseRetrievalToolResponse> {
   const {
     repo_path,
     information_request,
@@ -584,12 +641,15 @@ export async function handleCodebaseRetrieval(
       rawCodeBlocks = await collectRawCodeBlocks(projectId, contextPack.seeds, rawTopN);
     }
 
-    const response = formatMcpResponse(contextPack, {
+    const response = formatRetrievalMcpResponse(contextPack, {
       responseMode,
       rawTopN,
       includeGlobs: normalizedFilterConfig.includeGlobs,
       excludeGlobs: normalizedFilterConfig.excludeGlobs,
       rawCodeBlocks,
+      includeLanguages: include_languages,
+      excludeLanguages: exclude_languages,
+      sourceCodeOnly: source_code_only,
     });
 
     // 9. 检索并织入关联 Agent Memory（避免 AI 重复犯错）
@@ -621,6 +681,9 @@ export async function handleCodebaseRetrieval(
     }
 
     // 10. 计算与记录 Token 节约账本 (CCE Savings Ledger) 并附加状态摘要
+    let savingsExtra:
+      | { baselineTokens: number; savedTokens: number; reductionPct: number }
+      | undefined;
     try {
       const db = initDb(projectId);
       try {
@@ -662,6 +725,11 @@ export async function handleCodebaseRetrieval(
         if (response.content.length > 0) {
           response.content[0].text += footer;
         }
+        savingsExtra = {
+          baselineTokens,
+          savedTokens: record.savedTokens,
+          reductionPct: pct,
+        };
       } finally {
         db.close();
       }
@@ -671,6 +739,8 @@ export async function handleCodebaseRetrieval(
         'Failed to record token savings ledger (non-fatal)',
       );
     }
+
+    refreshRetrievalTokenMetrics(response, savingsExtra);
 
     onProgress?.(100, 100, 'Retrieval completed');
     return response;
@@ -682,12 +752,120 @@ export async function handleCodebaseRetrieval(
 // 响应格式化
 
 /**
- * 格式化为 MCP 响应格式
+ * 生成可直接传给 expand-chunk 的行区间 chunkId
  */
-function formatMcpResponse(
+export function formatLineSpanChunkId(
+  filePath: string,
+  startLine: number,
+  endLine: number,
+): string {
+  return `${filePath}#L${startLine}-${endLine}`;
+}
+
+function buildStructuredFiles(
   pack: ContextPack,
   options: ResponseFormatOptions,
-): { content: Array<{ type: 'text'; text: string }> } {
+): RetrievalStructuredFile[] {
+  if (options.responseMode === 'raw') {
+    const grouped = new Map<string, RetrievalStructuredSegment[]>();
+    for (const block of options.rawCodeBlocks) {
+      const list = grouped.get(block.filePath) ?? [];
+      const cleanBreadcrumb = block.breadcrumb
+        ? SecretScrubber.scrub(block.breadcrumb).cleanText
+        : undefined;
+      list.push({
+        chunkId: formatLineSpanChunkId(block.filePath, block.startLine, block.endLine),
+        startLine: block.startLine,
+        endLine: block.endLine,
+        ...(cleanBreadcrumb ? { breadcrumb: cleanBreadcrumb } : {}),
+      });
+      grouped.set(block.filePath, list);
+    }
+    return Array.from(grouped.entries()).map(([filePath, segments]) => ({
+      filePath,
+      language: detectLanguage(filePath),
+      segments,
+    }));
+  }
+
+  return pack.files.map((file) => ({
+    filePath: file.filePath,
+    language: detectLanguage(file.filePath),
+    segments: file.segments.map((seg) => {
+      const cleanBreadcrumb = seg.breadcrumb
+        ? SecretScrubber.scrub(seg.breadcrumb).cleanText
+        : undefined;
+      return {
+        chunkId: formatLineSpanChunkId(seg.filePath, seg.startLine, seg.endLine),
+        startLine: seg.startLine,
+        endLine: seg.endLine,
+        ...(cleanBreadcrumb ? { breadcrumb: cleanBreadcrumb } : {}),
+      };
+    }),
+  }));
+}
+
+function buildStructuredFilters(
+  options: ResponseFormatOptions,
+): CodebaseRetrievalStructuredContent['filters'] {
+  const hasFilters =
+    options.includeGlobs.length > 0 ||
+    options.excludeGlobs.length > 0 ||
+    Boolean(options.includeLanguages?.length) ||
+    Boolean(options.excludeLanguages?.length) ||
+    options.sourceCodeOnly !== undefined;
+
+  if (!hasFilters) {
+    return undefined;
+  }
+
+  return {
+    ...(options.includeGlobs.length > 0 ? { includeGlobs: options.includeGlobs } : {}),
+    ...(options.excludeGlobs.length > 0 ? { excludeGlobs: options.excludeGlobs } : {}),
+    ...(options.includeLanguages?.length ? { includeLanguages: options.includeLanguages } : {}),
+    ...(options.excludeLanguages?.length ? { excludeLanguages: options.excludeLanguages } : {}),
+    ...(options.sourceCodeOnly !== undefined ? { sourceCodeOnly: options.sourceCodeOnly } : {}),
+  };
+}
+
+/**
+ * 刷新响应中的 Token 统计字段（在附加 Memory / Savings Footer 后重新对齐）
+ */
+function refreshRetrievalTokenMetrics(
+  response: CodebaseRetrievalToolResponse,
+  savingsExtra?: { baselineTokens: number; savedTokens: number; reductionPct: number },
+): void {
+  if (!response.structuredContent) {
+    return;
+  }
+
+  // 先用占位值写入附加节约指标，再重算序列化后的 structuredTokens
+  response.structuredContent.tokenMetrics = {
+    textTokens: 0,
+    structuredTokens: 0,
+    totalResponseTokens: 0,
+    ...(savingsExtra ?? {}),
+  };
+
+  // 两轮不动点计算，确保写入多位数 Token 值后的序列化长度与最终 JSON 严格一致
+  for (let pass = 0; pass < 2; pass++) {
+    const measured = measureToolResponseTokens(response);
+    response.structuredContent.tokenMetrics = {
+      textTokens: measured.textTokens,
+      structuredTokens: measured.structuredTokens,
+      totalResponseTokens: measured.totalResponseTokens,
+      ...(savingsExtra ?? {}),
+    };
+  }
+}
+
+/**
+ * 格式化为同时包含向后兼容文本与紧凑 structuredContent 的 MCP 响应格式
+ */
+export function formatRetrievalMcpResponse(
+  pack: ContextPack,
+  options: ResponseFormatOptions,
+): CodebaseRetrievalToolResponse {
   const { files, seeds } = pack;
   const summary = buildSummaryLine(pack, options.responseMode);
   const filterSummary = formatFilterSummary(options.includeGlobs, options.excludeGlobs);
@@ -725,15 +903,43 @@ function formatMcpResponse(
   }
 
   const text = [summary, filterSummary, '', body].filter(Boolean).join('\n');
+  const structuredFiles = buildStructuredFiles(pack, options);
+  const structuredFilters = buildStructuredFilters(options);
+  const segmentCount = structuredFiles.reduce((acc, f) => acc + f.segments.length, 0);
 
-  return {
+  const response: CodebaseRetrievalToolResponse = {
     content: [
       {
         type: 'text',
         text,
       },
     ],
+    structuredContent: {
+      mode: options.responseMode,
+      summary: {
+        seedCount: seeds.length,
+        fileCount: structuredFiles.length,
+        segmentCount,
+      },
+      ...(structuredFilters ? { filters: structuredFilters } : {}),
+      files: structuredFiles,
+      seeds: seeds.map((seed) => ({
+        chunkId: `${seed.filePath}#${seed.chunkIndex}`,
+        filePath: seed.filePath,
+        chunkIndex: seed.chunkIndex,
+        score: Number(seed.score.toFixed(4)),
+        source: seed.source,
+      })),
+      tokenMetrics: {
+        textTokens: 0,
+        structuredTokens: 0,
+        totalResponseTokens: 0,
+      },
+    },
   };
+
+  refreshRetrievalTokenMetrics(response);
+  return response;
 }
 
 /**
@@ -746,7 +952,7 @@ function formatSegment(seg: Segment, mode?: ResponseMode): string {
 
   let codeText = seg.text;
   if (mode === 'skeleton') {
-    const chunkId = `${seg.filePath}#${seg.startLine}`;
+    const chunkId = formatLineSpanChunkId(seg.filePath, seg.startLine, seg.endLine);
     codeText = skeletonizeCode(codeText, lang, { chunkId }).code;
   }
   const cleanCode = SecretScrubber.scrub(codeText).cleanText;
