@@ -107,7 +107,7 @@ export default async function handler(
 ): Promise<void> {
   if (!applyApiSecurityHeaders(req, res, {
     methods: 'GET, POST, OPTIONS',
-    headers: 'Content-Type, Authorization, apikey, x-embeddings-api-key, x-embeddings-base-url, x-embeddings-model, x-embeddings-dimensions, x-rerank-api-key, x-rerank-base-url, x-rerank-model, x-supabase-url, x-supabase-key, x-supabase-service-role-key',
+    headers: 'Content-Type, Authorization, apikey, X-Session-Id, x-embeddings-api-key, x-embeddings-base-url, x-embeddings-model, x-embeddings-dimensions, x-rerank-api-key, x-rerank-base-url, x-rerank-model, x-supabase-url, x-supabase-key, x-supabase-service-role-key',
   })) return;
 
   if (req.method === 'OPTIONS') {
