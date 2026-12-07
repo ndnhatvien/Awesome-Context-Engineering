@@ -3010,56 +3010,81 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
     }
   });
 
-  // Public/Dashboard API Token Management Endpoints
-  app.post('/api/tokens', async (req: Request, res: Response) => {
+  // User-scoped API token management endpoints.
+  app.post('/api/tokens', requireAuth, async (req: Request, res: Response) => {
+    const auth = getAuthUser(req);
+    if (!auth) return res.status(401).json({ error: 'Unauthorized' });
+
+    const { userId, description, expiresInDays } = req.body || {};
+    if (userId !== undefined && userId !== auth.userId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    if (description !== undefined &&
+      (typeof description !== 'string' || description.trim().length > 200)) {
+      return res.status(400).json({ error: 'Invalid description' });
+    }
+    if (expiresInDays !== undefined &&
+      (!Number.isInteger(Number(expiresInDays)) ||
+        Number(expiresInDays) < 1 || Number(expiresInDays) > 365)) {
+      return res.status(400).json({ error: 'expiresInDays must be an integer from 1 to 365' });
+    }
+
     try {
       const { createToken } = await import('../auth/tokenManager.js');
-      const { userId = 'developer', description, expiresInDays } = req.body || {};
-
+      const createdAt = Date.now();
       const result = createToken({
-        userId: String(userId),
-        description: description ? String(description) : undefined,
-        expiresInDays: expiresInDays ? parseInt(String(expiresInDays), 10) : undefined,
+        userId: auth.userId,
+        description: typeof description === 'string' ? description.trim() : undefined,
+        expiresInDays: expiresInDays === undefined ? undefined : Number(expiresInDays),
       });
-
-      res.status(201).json({
+      return res.status(201).json({
         success: true,
         token: result.token,
         tokenId: result.id,
-        userId: String(userId),
-        description: description || undefined,
-        createdAt: Date.now(),
-        expiresAt: expiresInDays
-          ? Date.now() + parseInt(String(expiresInDays), 10) * 86400000
-          : null,
+        userId: auth.userId,
+        createdAt,
+        expiresAt: expiresInDays === undefined
+          ? null
+          : createdAt + Number(expiresInDays) * 86400000,
       });
     } catch (err) {
-      logger.error({ error: (err as Error).message }, 'Failed to create token');
-      res.status(500).json({ error: (err as Error).message || 'Failed to create token' });
+      logger.error({ error: (err as Error).message }, 'Failed to create API token');
+      return res.status(500).json({ error: 'Token creation failed' });
     }
   });
 
-  app.get('/api/tokens', async (req: Request, res: Response) => {
+  app.get('/api/tokens', requireAuth, async (req: Request, res: Response) => {
+    const auth = getAuthUser(req);
+    if (!auth) return res.status(401).json({ error: 'Unauthorized' });
+    if (req.query.userId !== undefined && req.query.userId !== auth.userId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
     try {
       const { listTokens } = await import('../auth/tokenManager.js');
-      const userId = (req.query.userId as string) || 'developer';
-      const tokens = listTokens(userId);
-      res.json({ success: true, tokens });
+      const tokens = listTokens(auth.userId);
+      return res.json({ success: true, tokens });
     } catch (err) {
-      logger.error({ error: (err as Error).message }, 'Failed to list tokens');
-      res.status(500).json({ error: (err as Error).message || 'Failed to list tokens' });
+      logger.error({ error: (err as Error).message }, 'Failed to list API tokens');
+      return res.status(500).json({ error: 'Token listing failed' });
     }
   });
 
-  app.delete('/api/tokens/:tokenId', async (req: Request, res: Response) => {
+  app.delete('/api/tokens/:tokenId', requireAuth, async (req: Request, res: Response) => {
+    const auth = getAuthUser(req);
+    if (!auth) return res.status(401).json({ error: 'Unauthorized' });
+    const tokenId = req.params.tokenId as string;
+    if (!/^[a-f0-9]{32}$/i.test(tokenId)) {
+      return res.status(400).json({ error: 'Invalid token ID' });
+    }
+
     try {
       const { revokeToken } = await import('../auth/tokenManager.js');
-      const { tokenId } = req.params;
-      const success = revokeToken(tokenId as string);
-      res.json({ success });
+      const success = revokeToken(tokenId, auth.userId);
+      return res.json({ success });
     } catch (err) {
-      logger.error({ error: (err as Error).message }, 'Failed to revoke token');
-      res.status(500).json({ error: (err as Error).message || 'Failed to revoke token' });
+      logger.error({ error: (err as Error).message }, 'Failed to revoke API token');
+      return res.status(500).json({ error: 'Token revocation failed' });
     }
   });
 
