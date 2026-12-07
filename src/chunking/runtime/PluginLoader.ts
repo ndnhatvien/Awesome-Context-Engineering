@@ -1,10 +1,16 @@
 import type { LanguageRuntime } from './LanguageRuntime.js';
 
 export const DEFAULT_PLUGIN_CANDIDATES = [
-  '@alistar.max/ace-lang-typescript',
-  '@alistar.max/ace-lang-kotlin',
-  '@alistar.max/ace-lang-java',
-  '@alistar.max/ace-lang-rust',
+  '@nv876620-design/ace-lang-typescript',
+  '@nv876620-design/ace-lang-kotlin',
+  '@nv876620-design/ace-lang-java',
+  '@nv876620-design/ace-lang-rust',
+  '@nv876620-design/ace-lang-c',
+  '@nv876620-design/ace-lang-cpp',
+  '@nv876620-design/ace-lang-csharp',
+  '@nv876620-design/ace-lang-php',
+  '@nv876620-design/ace-lang-ruby',
+  '@nv876620-design/ace-lang-swift',
 ] as const;
 
 type RuntimeFactory = () => unknown;
@@ -21,8 +27,8 @@ export interface PluginLoaderOptions {
 /**
  * 动态发现并加载语言插件包。
  *
- * 约定：插件包导出 createRuntime()，返回 LanguageRuntime。
- * 任何包加载失败或接口不符合约定时，仅输出 warn，不抛异常。
+ * 约定：10 个单语言插件默认通过主包 optionalDependencies 随包安装，
+ * 并导出 createRuntime() 返回 LanguageRuntime；未安装或加载失败时仅输出 warn，不抛异常。
  */
 export async function discoverPluginPackages(
   candidates: readonly string[] = DEFAULT_PLUGIN_CANDIDATES,

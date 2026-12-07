@@ -9,9 +9,13 @@
  */
 
 import type Database from 'better-sqlite3';
-import { type EmbeddingClient, getEmbeddingClient } from '../api/embedding.js';
+import { type EmbeddingProvider, getEmbeddingClient } from '../api/embedding.js';
 import type { ProcessedChunk } from '../chunking/types.js';
-import { batchUpdateVectorIndexHash, clearVectorIndexHash } from '../db/index.js';
+import {
+  batchUpdateVectorIndexHash,
+  clearVectorIndexHash,
+  completeDeletions,
+} from '../db/index.js';
 import { deleteGraphDataForFile, indexFileGraph } from '../graph/indexer.js';
 import type { ProcessResult } from '../scanner/processor.js';
 import {
@@ -23,6 +27,7 @@ import {
 import { logger } from '../utils/logger.js';
 import {
   type ChunkRecord,
+  DELETE_BATCH_SIZE,
   getVectorStore,
   VectorStore,
   type VectorStoreInstance,
@@ -58,6 +63,9 @@ export interface ChunkFtsDocInput {
 
 /** 每批最多处理的 Chunk 数（控制单批 API 并发请求数 ≤ 20） */
 export const BATCH_CHUNKS = 400;
+
+/** 流水线默认预取批次数（让 Embedding 请求与 LanceDB/FTS 落盘并行） */
+export const PIPELINE_PREFETCH_BATCHES = 2;
 
 /**
  * 按 Chunk 数动态分组文件列表
@@ -174,7 +182,7 @@ export function buildChunkFtsDoc(input: ChunkFtsDocInput): ChunkFtsDoc {
 export class Indexer {
   private projectId: string;
   private vectorStore: VectorStoreInstance | null = null;
-  private embeddingClient: EmbeddingClient | null = null;
+  private embeddingClient: EmbeddingProvider | null = null;
   private vectorDim: number;
 
   constructor(projectId: string, vectorDim = 1024) {
@@ -194,7 +202,7 @@ export class Indexer {
    *
    * 这样无 chunk 文件的收敛路径不会因为没有真实 embedding 配置而提前失败。
    */
-  private getOrCreateEmbeddingClient(): EmbeddingClient {
+  private getOrCreateEmbeddingClient(): EmbeddingProvider {
     if (!this.embeddingClient) {
       this.embeddingClient = getEmbeddingClient();
     }
@@ -217,11 +225,13 @@ export class Indexer {
    * @param db SQLite 数据库实例
    * @param results 文件处理结果
    * @param onProgress 可选的进度回调 (indexed, total) => void
+   * @param options 可选控制项（如 forceReindex 启用 appendOnly 快速写入）
    */
   async indexFiles(
     db: Database.Database,
     results: ProcessResult[],
     onProgress?: (indexed: number, total: number) => void,
+    options?: { forceReindex?: boolean },
   ): Promise<IndexStats> {
     if (!this.vectorStore) {
       await this.init();
@@ -293,9 +303,22 @@ export class Indexer {
 
     // 批量处理需要索引的文件
     if (toIndex.length > 0) {
-      const indexResult = await this.batchIndex(db, toIndex, onProgress);
+      const indexResult = await this.batchIndex(db, toIndex, onProgress, options);
       stats.indexed = indexResult.success;
       stats.errors = indexResult.errors;
+    }
+
+    // 索引收尾：按需建 file_path 标量索引并压缩碎片（失败仅记 warn，不影响主流程）
+    if ((stats.indexed > 0 || stats.deleted > 0) && this.vectorStore) {
+      if ('ensurePathIndex' in this.vectorStore) {
+        await this.vectorStore.ensurePathIndex();
+      }
+      if ('optimizeIfNeeded' in this.vectorStore) {
+        await this.vectorStore.optimizeIfNeeded({
+          indexedCount: stats.indexed,
+          deletedCount: stats.deleted,
+        });
+      }
     }
 
     logger.info(
@@ -317,31 +340,55 @@ export class Indexer {
   }
 
   /**
-   * 批量索引文件（断点续传版）
+   * 批量索引文件（有界滑动窗口双缓冲 + 断点续传）
    *
-   * 每 BATCH_CHUNKS 个 chunk 为一批，逐批独立完成:
-   * 收集 → Embedding → 写库 → 标记 hash。
-   * 单批失败不影响其他批次。
+   * 每 BATCH_CHUNKS 个 chunk 为一批，生产者提前预取最多 prefetchDepth 批 Embedding，
+   * 消费者严格按批次顺序执行 LanceDB + FTS 落盘与 vector_index_hash 收敛，
+   * 单批失败不影响其他批次，中断时最多重做未确认子批次。
    */
   private async batchIndex(
     db: Database.Database,
     files: FileToIndex[],
     onProgress?: (indexed: number, total: number) => void,
+    options?: { forceReindex?: boolean },
   ): Promise<{ success: number; errors: number }> {
     if (files.length === 0) {
       return { success: 0, errors: 0 };
     }
 
+    const client = this.getOrCreateEmbeddingClient();
+    const batchSize = Math.max(1, client.preferredBatchSize ?? 20);
+    const prefetchDepth = Math.max(
+      1,
+      client.preferredPipelinePrefetch ?? PIPELINE_PREFETCH_BATCHES,
+    );
+
     const batches = splitIntoChunkBatches(files, BATCH_CHUNKS);
-    const totalEmbeddingRequests = batches.reduce((sum, batch) => {
+    const batchReqCounts = batches.map((batch) => {
       const chunks = batch.reduce((count, file) => count + file.chunks.length, 0);
-      return sum + Math.ceil(chunks / 20);
-    }, 0);
-    let completedEmbeddingRequests = 0;
+      return Math.ceil(chunks / batchSize);
+    });
+    const totalEmbeddingRequests = batchReqCounts.reduce((sum, count) => sum + count, 0);
+    const batchCompleted = new Array<number>(batches.length).fill(0);
+    let globalCompletedRequests = 0;
     let totalSuccess = 0;
     let totalErrors = 0;
 
-    for (let batchIdx = 0; batchIdx < batches.length; batchIdx++) {
+    type BatchEmbedOutcome =
+      | {
+          ok: true;
+          batchIdx: number;
+          batch: FileToIndex[];
+          fileRanges: Array<{ fileIdx: number; start: number; end: number }>;
+          embeddings: number[][];
+        }
+      | {
+          ok: false;
+          batchIdx: number;
+          batch: FileToIndex[];
+        };
+
+    const startEmbedBatch = async (batchIdx: number): Promise<BatchEmbedOutcome> => {
       const batch = batches[batchIdx];
 
       // ===== 阶段 1: 收集本批 texts + 文件范围映射 =====
@@ -358,29 +405,83 @@ export class Indexer {
       }
 
       if (batchTexts.length === 0) {
-        continue;
+        return { ok: true, batchIdx, batch, fileRanges, embeddings: [] };
       }
 
       // ===== 阶段 2: Embedding =====
-      const batchEmbeddingRequests = Math.ceil(batchTexts.length / 20);
-      let embeddings: number[][];
       try {
-        const client = this.getOrCreateEmbeddingClient();
-        const results = await client.embedBatch(batchTexts, 20, (completed, _total) => {
-          // 每个 chunk batch 都会新建 ProgressTracker，这里统一折算为全局进度。
-          onProgress?.(completedEmbeddingRequests + completed, totalEmbeddingRequests);
+        const results = await client.embedBatch(batchTexts, batchSize, (completed, _total) => {
+          const prev = batchCompleted[batchIdx];
+          if (completed > prev) {
+            batchCompleted[batchIdx] = completed;
+            globalCompletedRequests += completed - prev;
+            onProgress?.(
+              Math.min(globalCompletedRequests, totalEmbeddingRequests),
+              totalEmbeddingRequests,
+            );
+          }
         });
-        completedEmbeddingRequests += batchEmbeddingRequests;
-        embeddings = results.map((r) => r.embedding);
+
+        const remaining = Math.max(0, batchReqCounts[batchIdx] - batchCompleted[batchIdx]);
+        if (remaining > 0) {
+          batchCompleted[batchIdx] += remaining;
+          globalCompletedRequests += remaining;
+          onProgress?.(
+            Math.min(globalCompletedRequests, totalEmbeddingRequests),
+            totalEmbeddingRequests,
+          );
+        }
+
+        return {
+          ok: true,
+          batchIdx,
+          batch,
+          fileRanges,
+          embeddings: results.map((r) => r.embedding),
+        };
       } catch (err) {
         const error = err as { message?: string; stack?: string };
         logger.error({ error: error.message, stack: error.stack }, 'Embedding 失败');
-        completedEmbeddingRequests += batchEmbeddingRequests;
+        const remaining = Math.max(0, batchReqCounts[batchIdx] - batchCompleted[batchIdx]);
+        if (remaining > 0) {
+          batchCompleted[batchIdx] += remaining;
+          globalCompletedRequests += remaining;
+          onProgress?.(
+            Math.min(globalCompletedRequests, totalEmbeddingRequests),
+            totalEmbeddingRequests,
+          );
+        }
+        return { ok: false, batchIdx, batch };
+      }
+    };
+
+    // 预填充有界流水线窗口，后续每取出一批立刻补发下一批
+    const inFlight: Array<Promise<BatchEmbedOutcome>> = [];
+    let nextToDispatch = 0;
+    while (nextToDispatch < batches.length && inFlight.length < prefetchDepth) {
+      inFlight.push(startEmbedBatch(nextToDispatch++));
+    }
+
+    while (inFlight.length > 0) {
+      const outcomePromise = inFlight.shift();
+      if (!outcomePromise) break;
+
+      const outcome = await outcomePromise;
+      if (nextToDispatch < batches.length) {
+        inFlight.push(startEmbedBatch(nextToDispatch++));
+      }
+
+      if (!outcome.ok) {
         clearVectorIndexHash(
           db,
-          batch.map((f) => f.path),
+          outcome.batch.map((f) => f.path),
         );
-        totalErrors += batch.length;
+        totalErrors += outcome.batch.length;
+        continue;
+      }
+
+      const { batch, fileRanges, embeddings } = outcome;
+      if (embeddings.length === 0 && batch.every((file) => file.chunks.length === 0)) {
         continue;
       }
 
@@ -456,12 +557,20 @@ export class Indexer {
       // 某个子批次成功后立即更新 FTS + vector_index_hash，
       // 中断时最多只会重做最后未确认的子批次。
       const upsertBatches = VectorStore.splitUpsertBatches(filesToWrite);
+      const chunksFtsReady = isChunksFtsInitialized(db);
 
       for (const upsertBatch of upsertBatches) {
         try {
-          await store.batchUpsertFiles(
-            upsertBatch.map(({ path, hash, records }) => ({ path, hash, records })),
-          );
+          const payload = upsertBatch.map(({ path, hash, records }) => ({
+            path,
+            hash,
+            records,
+          }));
+          if (options?.forceReindex) {
+            await store.batchUpsertFiles(payload, { appendOnly: true });
+          } else {
+            await store.batchUpsertFiles(payload);
+          }
         } catch (err) {
           const error = err as { message?: string; stack?: string };
           logger.error(
@@ -479,23 +588,30 @@ export class Indexer {
 
         const successFiles = upsertBatch.map(({ path, hash }) => ({ path, hash }));
         const successFtsChunks = upsertBatch.flatMap((file) => file.ftsDocs);
+        let ftsWriteSucceeded = true;
 
-        if (successFiles.length > 0 && isChunksFtsInitialized(db)) {
+        if (successFiles.length > 0 && chunksFtsReady) {
           try {
             const pathsToDelete = successFiles.map((file) => file.path);
-            batchDeleteFileChunksFts(db, pathsToDelete);
-            batchUpsertChunkFts(db, successFtsChunks);
+            // 先按 file_path 清理整文件旧 chunk，再以 skipDelete=true 写入新 chunk，
+            // 并置于同一 SQLite 事务中保证原子性与零冗余逐条删查。
+            db.transaction(() => {
+              batchDeleteFileChunksFts(db, pathsToDelete);
+              batchUpsertChunkFts(db, successFtsChunks, { skipDelete: true });
+            })();
           } catch (err) {
             const error = err as { message?: string };
-            logger.warn({ error: error.message }, 'FTS 批量更新失败（向量索引已成功）');
+            ftsWriteSucceeded = false;
+            errorFiles.push(...successFiles.map((file) => file.path));
+            logger.warn({ error: error.message }, 'FTS 批量更新失败，保留未确认状态等待 healing');
           }
         }
 
-        if (successFiles.length > 0) {
+        // vector_index_hash 是整个检索索引收敛标记，FTS 未成功时不能提前确认。
+        if (successFiles.length > 0 && ftsWriteSucceeded) {
           batchUpdateVectorIndexHash(db, successFiles);
+          totalSuccess += successFiles.length;
         }
-
-        totalSuccess += successFiles.length;
       }
 
       totalErrors += errorFiles.length;
@@ -506,6 +622,7 @@ export class Indexer {
     return { success: totalSuccess, errors: totalErrors };
   }
 
+  /**
   /**
    * Graph indexing (MVP, best-effort).
    *
@@ -571,20 +688,30 @@ export class Indexer {
   }
 
   /**
-   * 删除文件的向量和 FTS 索引
+   * 删除文件的向量和 FTS 索引（按 DELETE_BATCH_SIZE 分批并逐批确认 pending_deletions）
    */
   private async deleteFiles(db: Database.Database, paths: string[]): Promise<void> {
-    if (!this.vectorStore) return;
+    if (!this.vectorStore || paths.length === 0) return;
 
-    // 删除向量索引
-    await this.vectorStore.deleteFiles(paths);
+    const uniquePaths = Array.from(new Set(paths));
+    const chunksFtsReady = isChunksFtsInitialized(db);
 
-    // 删除 chunk FTS 索引
-    if (isChunksFtsInitialized(db)) {
-      batchDeleteFileChunksFts(db, paths);
+    for (let i = 0; i < uniquePaths.length; i += DELETE_BATCH_SIZE) {
+      const slice = uniquePaths.slice(i, i + DELETE_BATCH_SIZE);
+
+      // 先删除向量索引，再在同一 SQLite 事务中同步删除 chunk FTS 并确认 pending_deletions，
+      // 保证若向量删除中断，下次扫描仍可从 pending_deletions 恢复清理
+      await this.vectorStore.deleteFiles(slice);
+
+      db.transaction(() => {
+        if (chunksFtsReady) {
+          batchDeleteFileChunksFts(db, slice);
+        }
+        completeDeletions(db, slice);
+      })();
     }
 
-    logger.debug({ count: paths.length }, '删除文件索引');
+    logger.debug({ count: uniquePaths.length }, '删除文件索引');
   }
 
   /**

@@ -4,15 +4,37 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { DEFAULT_PLUGIN_CANDIDATES, discoverPluginPackages } from '../../src/chunking/runtime/PluginLoader.js';
+import {
+  DEFAULT_PLUGIN_CANDIDATES,
+  discoverPluginPackages,
+} from '../../src/chunking/runtime/PluginLoader.js';
 
-test('默认插件候选应切换到四个默认核心语言插件', () => {
-  assert.deepEqual(DEFAULT_PLUGIN_CANDIDATES, [
-    '@alistar.max/ace-lang-typescript',
-    '@alistar.max/ace-lang-kotlin',
-    '@alistar.max/ace-lang-java',
-    '@alistar.max/ace-lang-rust',
-  ]);
+test('默认插件候选应覆盖全部 10 个单语言插件并与 optionalDependencies 对齐', () => {
+  const expectedCandidates = [
+    '@nv876620-design/ace-lang-typescript',
+    '@nv876620-design/ace-lang-kotlin',
+    '@nv876620-design/ace-lang-java',
+    '@nv876620-design/ace-lang-rust',
+    '@nv876620-design/ace-lang-c',
+    '@nv876620-design/ace-lang-cpp',
+    '@nv876620-design/ace-lang-csharp',
+    '@nv876620-design/ace-lang-php',
+    '@nv876620-design/ace-lang-ruby',
+    '@nv876620-design/ace-lang-swift',
+  ];
+
+  assert.deepEqual(DEFAULT_PLUGIN_CANDIDATES, expectedCandidates);
+
+  const rootPkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8')) as {
+    optionalDependencies?: Record<string, string>;
+  };
+
+  for (const pkgName of DEFAULT_PLUGIN_CANDIDATES) {
+    assert.ok(
+      rootPkg.optionalDependencies?.[pkgName],
+      `根 package.json optionalDependencies 缺少默认候选插件: ${pkgName}`,
+    );
+  }
 });
 
 test('应能发现有效插件 runtime', async () => {

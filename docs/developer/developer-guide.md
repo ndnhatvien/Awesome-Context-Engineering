@@ -108,19 +108,28 @@ bash scripts/publish-plugins.sh --version <x.y.z>
 |--------|------|
 | `EMBEDDINGS_API_KEYS` | Embedding API Key，逗号分隔多 Key 轮转 |
 | `EMBEDDINGS_BASE_URL` | Embedding API 地址 |
-| `EMBEDDINGS_MODEL` | Embedding 模型名称 |
+| `EMBEDDINGS_MODEL` | Embedding 模型名称。`local` 时必须是内置模型 ID |
 | `RERANK_API_KEYS` | Reranker API Key，逗号分隔多 Key 轮转 |
 | `RERANK_BASE_URL` | Reranker API 地址 |
 | `RERANK_MODEL` | Reranker 模型名称 |
+
+> **免填说明**：
+> - 当 `EMBEDDINGS_BASE_URL` / `RERANK_BASE_URL` 指向本机回环地址（`localhost` / `127.0.0.1` / `::1`）时，可免填对应的 `*_API_KEYS`。
+> - 当 `EMBEDDINGS_PROVIDER=local` 时，无需填写远程 Embedding API 变量（Reranker 仍需配置）。
 
 ### 6.2 常用可选变量
 
 | 变量名 | 默认值 | 描述 |
 |--------|--------|------|
-| `EMBEDDINGS_DIMENSIONS` | 1024 | 向量维度（与模型匹配） |
+| `EMBEDDINGS_DIMENSIONS` | 1024 | 向量维度。远程模型按这里读取；本地模型以模型目录为准 |
+| `EMBEDDINGS_PROVIDER` | remote | `remote` 走 Embedding API；`local` 用本机 CPU 模型。本地模型先执行 `coderecall model install` |
+| `HF_ENDPOINT` | https://huggingface.co/ | 本地模型下载源，可改成镜像 |
 | `CODE_RECALL_PROFILE` | balanced | 索引分片档位：`quality` / `balanced` / `performance` |
-| `EMBEDDINGS_RATE_PROFILE` | balanced | Embedding 限流档位：`safe` / `balanced` / `fast` |
-| `RERANK_TOP_N` | 20 | Rerank 返回数量 |
+| `EMBEDDINGS_RATE_PROFILE` | balanced | Embedding 限流档位：`safe` / `balanced` / `fast` / `local`（`local` 面向自建本地服务，默认并发 4，关闭 RPM/TPM 限流） |
+| `EMBEDDINGS_BATCH_SIZE` | 20 | 单次 Embedding HTTP 请求携带文本数（范围 `1–256`） |
+| `EMBEDDINGS_QUERY_PREFIX` | `""` | 查询侧指令前缀；设 `auto` 时按模型名自动补全（支持 `Qwen3-Embedding`、`EmbeddingGemma`），也可填自定义文本（支持 `\n` 转义） |
+| `EMBEDDINGS_DOCUMENT_PREFIX` | `""` | 文档建索引侧指令前缀；非空时自动纳入向量空间 `spaceId` 防串库 |
+| `RERANK_TOP_N` | 10（`init` 模板默认写入 `20`） | Rerank 返回数量 |
 | `INCLUDE_PATTERNS` | - | 额外包含模式，用于显式纳入未知扩展名（逗号分隔） |
 | `IGNORE_PATTERNS` | - | 额外忽略模式（逗号分隔） |
 | `LOG_LEVEL` | info | 日志级别；设 `debug` 可输出详细检索日志到 `~/.ace/logs/app.YYYY-MM-DD.log` |

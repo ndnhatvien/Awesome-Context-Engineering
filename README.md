@@ -3,7 +3,7 @@
 > **ACE** là một semantic retrieval engine thế hệ mới được thiết kế đặc biệt cho AI Code Assistants. Kết hợp Vector Search và AST-based Lexical Search, ACE xây dựng context packages chính xác cao, tối ưu token để tăng cường quy trình phát triển AI.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Node.js Version](https://img.shields.io/badge/node-22-brightgreen)](https://nodejs.org/)
+[![Node.js Version](https://img.shields.io/badge/node-20%E2%80%9324-brightgreen)](https://nodejs.org/)
 [![pnpm](https://img.shields.io/badge/pnpm-workspace-orange)](https://pnpm.io/)
 
 ---
@@ -44,7 +44,7 @@ pnpm link --global
 ```bash
 ace init
 ```
-Tạo file cấu hình tại `~/.ace/.env`.
+Tạo file cấu hình tại `~/.ace/.env`. (Hỗ trợ cả cloud API, self-hosted GPU MLX/llama.cpp không cần API key trên loopback, và local CPU ONNX qua `ace model list` / `ace model install` / `ace model use`).
 
 ### 5. Cấu hình API Keys
 Mở `~/.ace/.env` và thêm API keys:
@@ -118,10 +118,10 @@ Sau khi deploy xong, mở URL Vercel trên trình duyệt, chuyển sang tab **M
 ## ✨ Tính năng chính
 
 ### 🔍 1. Hybrid Retrieval & RRF Fusion
-Kết hợp **Dense Vector Embeddings** với **FTS5 Lexical Search (BM25)** sử dụng **Reciprocal Rank Fusion (RRF)**. Xử lý đồng thời semantic intent và exact keyword matching.
+Kết hợp **Dense Vector Embeddings** với **FTS5 Lexical Search (BM25)** và **Path Recall** theo **RetrievalPlan** sử dụng **Reciprocal Rank Fusion (RRF)**. Xử lý đồng thời semantic intent, exact keyword matching và tìm kiếm theo đường dẫn file.
 
 ### 📊 2. AST-Based Semantic Chunking
-Sử dụng **Tree-sitter** để parse file thành các semantic nodes cho 12+ ngôn ngữ lập trình. Tôn trọng logical scopes (classes, functions, methods) để tránh cắt xén code.
+Sử dụng **Tree-sitter** để parse file thành các semantic nodes cho 13 ngôn ngữ lập trình. Tôn trọng logical scopes (classes, functions, methods) và tự động cắt các chunk quá dài để tránh vượt ngưỡng token API.
 
 ### 🧠 3. Smart Context Expansion (E1/E2/E3)
 - **E1 (Neighbor Hops)**: Lấy các chunks liền kề trong cùng file
@@ -137,14 +137,14 @@ Phân tích ảnh hưởng của code changes với dependency graph:
 
 ### 🔧 5. Language Runtime Plugin System
 Kiến trúc plugin linh hoạt với pnpm workspace monorepo:
-- **Built-in Runtime**: JS/TS, Python, Go (tree-sitter 25)
-- **Plugin Packages**: Kotlin, Java, Rust, PHP, Ruby, Swift (dynamic load)
-- **Registry System**: Tự động fallback khi plugin không khả dụng
+- **Built-in Runtime**: JS, Python, Go (tree-sitter 25)
+- **Optional Plugin Packages (10 ngôn ngữ)**: TypeScript, Kotlin, Java, Rust, C, C++, C#, PHP, Ruby, Swift tự động cài qua `optionalDependencies`
+- **Registry System**: Tự động fallback sang plain-text splitting khi plugin không khả dụng
 
 ### 🛡️ 6. Self-Healing Index
 Cơ chế tự động phát hiện và sửa lỗi index:
 - **Hash-based Change Detection**: Phát hiện file changes qua xxhash
-- **Monotonic Updates**: Thêm version mới trước khi xóa cũ, tránh gaps
+- **Monotonic Updates**: Thêm version mới trước khi xóa cũ (kèm pending-deletion crash recovery)
 - **Doctor Command**: `ace doctor . --repair` sửa orphaned chunks
 - **Feedback Loop**: `ace feedback .` phân tích implicit feedback
 
@@ -171,6 +171,10 @@ Lưu trữ và đồng bộ hóa tri thức giữa các phiên làm việc của
 - **Local Mode**: LanceDB + SQLite (nhanh, nhẹ, không phụ thuộc mạng).
 - **Cloud Mode**: Supabase PostgreSQL 15+ (`pgvector` & `pg_trgm`) cho môi trường serverless và đội nhóm đa thiết bị. Tự động chuyển đổi mượt mà dựa trên biến môi trường.
 
+### 🖥️ 11. Local Embedding & Self-Hosted GPU (MLX / llama.cpp / ONNX CPU)
+- **Self-Hosted GPU**: Hỗ trợ `scripts/local-server/mlx_embedding_server.py` & `mlx_rerank_server.py` (Apple Silicon) hoặc `llama-server`, miễn API key với loopback URL, hỗ trợ `EMBEDDINGS_RATE_PROFILE=local` và `EMBEDDINGS_QUERY_PREFIX=auto`.
+- **Built-in CPU ONNX**: Hỗ trợ offline fallback qua `EMBEDDINGS_PROVIDER=local` (`qwen3-embedding-0.6b`, `embeddinggemma-300m`, `jina-embeddings-v2-base-code`).
+
 ---
 
 ## 🛠️ Lệnh CLI
@@ -180,6 +184,7 @@ Lưu trữ và đồng bộ hóa tri thức giữa các phiên làm việc của
 | `ace init` | Tạo file `.env` template tại `~/.ace/.env` |
 | `ace index [path]` | Index codebase (dùng `-f` để force rebuild) |
 | `ace search` | Interactive command-line search |
+| `ace model` | Quản lý built-in CPU ONNX models (`list`, `install`, `use`, `remove`) |
 | `ace mcp` | Khởi động MCP Server (stdio mode) cho IDE clients |
 | `ace mcp-http` | Khởi động MCP HTTP Server (default port 3000) |
 | `ace doctor [path]` | Kiểm tra tính nhất quán index, dùng `--repair` để tự động sửa |
@@ -329,10 +334,15 @@ SUPABASE_SERVICE_ROLE_KEY=eyJh...
 ```env
 # Multi-key rotation (khuyến nghị)
 EMBEDDINGS_API_KEYS=key1,key2,key3
-EMBEDDINGS_BASE_URL=https://api.siliconflow.cn/v1
+EMBEDDINGS_BASE_URL=https://api.siliconflow.cn/v1/embeddings
 EMBEDDINGS_MODEL=BAAI/bge-m3
 EMBEDDINGS_DIMENSIONS=1024
 EMBEDDINGS_MAX_CONCURRENCY=5
+EMBEDDINGS_RATE_PROFILE=balanced   # safe | balanced | fast | local
+EMBEDDINGS_QUERY_PREFIX=auto       # Tự động thêm query prefix cho Qwen3-Embedding / EmbeddingGemma
+
+# Local CPU ONNX fallback
+# EMBEDDINGS_PROVIDER=local
 
 # Legacy single-key (vẫn được hỗ trợ)
 EMBEDDINGS_API_KEY=single-key
@@ -443,7 +453,7 @@ pnpm dev
 biome check → tsc --noEmit → pnpm build → pnpm test
 ```
 
-Node version được cố định bởi `.node-version` (22).  
+Node version được cố định bởi `.node-version` (22, hỗ trợ cài đặt Node 20–24).  
 CI sử dụng `pnpm install --frozen-lockfile`.
 
 ---

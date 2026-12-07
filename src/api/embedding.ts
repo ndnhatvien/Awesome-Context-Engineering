@@ -11,9 +11,29 @@
  * - 连续成功 N 次后才提升并发数
  */
 
-import { type EmbeddingConfig, getEmbeddingConfig } from '../config.js';
+import {
+  type EmbeddingConfig,
+  getEmbeddingConfig,
+  getEmbeddingProvider,
+  getLocalEmbeddingConfig,
+  isLoopbackUrl,
+} from '../config.js';
 import { logger } from '../utils/logger.js';
 import { EmbeddingCache } from './embeddingCache.js';
+import { LocalEmbeddingClient } from './localEmbedding.js';
+
+const REQUEST_TIMEOUT_MS = 30_000;
+
+/**
+ * 合并调用方取消与单次 HTTP 硬超时，避免上游半开连接无限占用索引任务。
+ */
+export function createRequestSignal(
+  callerSignal?: AbortSignal,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+): AbortSignal {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  return callerSignal ? AbortSignal.any([callerSignal, timeoutSignal]) : timeoutSignal;
+}
 
 /** Embedding 请求体 */
 interface EmbeddingRequest {
@@ -26,7 +46,24 @@ interface EmbeddingRequest {
 interface EmbeddingData {
   object: 'embedding';
   index: number;
-  embedding: number[];
+  embedding: number[] | string;
+}
+
+/** 将 OpenAI float 数组或 base64 little-endian float32 向量解码为 number[] */
+function decodeEmbeddingVector(raw: number[] | string): number[] {
+  if (Array.isArray(raw)) {
+    return raw;
+  }
+  const buf = Buffer.from(raw, 'base64');
+  if (buf.byteLength % 4 !== 0) {
+    throw new Error(`无效的 base64 float32 向量长度: ${buf.byteLength}`);
+  }
+  const count = buf.byteLength / 4;
+  const vector = new Array<number>(count);
+  for (let i = 0; i < count; i++) {
+    vector[i] = buf.readFloatLE(i * 4);
+  }
+  return vector;
 }
 
 /** Embedding 响应体 */
@@ -40,13 +77,22 @@ interface EmbeddingResponse {
   };
 }
 
-/** Embedding 错误响应 */
+/** Embedding 错误响应（兼容 OpenAI / SiliconFlow 等格式） */
 interface EmbeddingErrorResponse {
   error?: {
     message: string;
     type?: string;
     code?: string;
   };
+  /** SiliconFlow 等 provider 使用顶层 message/code */
+  message?: string;
+  code?: number | string;
+}
+
+/** 带 HTTP 状态码与上游业务错误码的 Embedding 异常 */
+interface EmbeddingApiError extends Error {
+  status?: number;
+  apiCode?: number | string;
 }
 
 /** Embedding 结果 */
@@ -54,6 +100,21 @@ export interface EmbeddingResult {
   text: string;
   embedding: number[];
   index: number;
+}
+
+/** 远程客户端和本地模型共用的向量化入口。 */
+export interface EmbeddingProvider {
+  /** 建议的流水线预取批次数（远程多 Key 建议 2，本地 CPU 推理建议 1） */
+  readonly preferredPipelinePrefetch?: number;
+  /** 建议的单次请求批量大小（默认 20，可通过 EMBEDDINGS_BATCH_SIZE 调整） */
+  readonly preferredBatchSize?: number;
+  embed(text: string): Promise<number[]>;
+  embedBatch(
+    texts: string[],
+    batchSize?: number,
+    onProgress?: (completed: number, total: number) => void,
+  ): Promise<EmbeddingResult[]>;
+  dispose?(): Promise<void>;
 }
 
 /**
@@ -230,6 +291,8 @@ class RateLimitController {
   private maxConcurrency: number;
   /** 当前活跃请求数 */
   private activeRequests = 0;
+  /** 严格 FIFO 并发槽位等待队列，避免轮询 sleep 导致插队与长尾阻塞 */
+  private concurrencyWaiters: Array<() => void> = [];
   /** 连续成功次数（用于渐进恢复并发） */
   private consecutiveSuccesses = 0;
   /** 当前退避时间（毫秒） */
@@ -274,10 +337,25 @@ class RateLimitController {
     this.estimatedTokensPerRequest = estimatedTokensPerRequest ?? 4000;
   }
 
+  /** 按 FIFO 顺序唤醒并发槽位等待者 */
+  private dispatchWaiters(): void {
+    while (
+      !this.isPaused &&
+      this.activeRequests < this.currentConcurrency &&
+      this.concurrencyWaiters.length > 0
+    ) {
+      const next = this.concurrencyWaiters.shift();
+      if (next) {
+        this.activeRequests++;
+        next();
+      }
+    }
+  }
+
   /**
    * 获取执行槽位
    *
-   * 先通过令牌桶主动控速（RPM + TPM），再检查并发槽位。
+   * 先通过令牌桶主动控速（RPM + TPM），再按 FIFO 队列获取并发槽位。
    * 令牌桶等待期间不占用并发槽位，避免空等浪费。
    */
   async acquire(): Promise<void> {
@@ -293,16 +371,19 @@ class RateLimitController {
       this.totalTokenBucketWaitMs += tpmWaitMs;
     }
 
-    // 等待并发槽位
-    while (this.activeRequests >= this.currentConcurrency) {
-      await sleep(50);
-      // 再次检查是否暂停（可能在等待期间触发了 429）
-      if (this.pausePromise) {
-        await this.pausePromise;
-      }
+    if (
+      !this.isPaused &&
+      this.activeRequests < this.currentConcurrency &&
+      this.concurrencyWaiters.length === 0
+    ) {
+      this.activeRequests++;
+      return;
     }
 
-    this.activeRequests++;
+    await new Promise<void>((resolve) => {
+      this.concurrencyWaiters.push(resolve);
+      this.dispatchWaiters();
+    });
   }
 
   /**
@@ -385,6 +466,7 @@ class RateLimitController {
         { previousConcurrency: prev, newConcurrency: this.currentConcurrency },
         '速率限制：长时间稳定，跳回全速',
       );
+      this.dispatchWaiters();
       return;
     }
 
@@ -404,6 +486,8 @@ class RateLimitController {
     ) {
       this.backoffMs = Math.max(this.minBackoffMs, this.backoffMs / 2);
     }
+
+    this.dispatchWaiters();
   }
 
   /**
@@ -412,6 +496,7 @@ class RateLimitController {
   releaseFailure(): void {
     this.activeRequests = Math.max(0, this.activeRequests - 1);
     // 普通失败不重置成功计数
+    this.dispatchWaiters();
   }
 
   /**
@@ -421,6 +506,7 @@ class RateLimitController {
   releaseForRetry(): void {
     this.activeRequests = Math.max(0, this.activeRequests - 1);
     this.consecutiveSuccesses = 0;
+    this.dispatchWaiters();
   }
 
   /**
@@ -472,6 +558,7 @@ class RateLimitController {
     this.isPaused = false;
     this.pausePromise = null;
     resumeResolve();
+    this.dispatchWaiters();
 
     logger.info(
       { waitMs: this.backoffMs, currentConcurrency: this.currentConcurrency },
@@ -548,6 +635,7 @@ export function resetRateLimitController(): void {
  * Embedding 客户端类
  */
 export class EmbeddingClient {
+  readonly preferredPipelinePrefetch = 2;
   private config: EmbeddingConfig;
   private readonly apiKeyPool: string[];
   private readonly rateLimitersByKey: Map<string, RateLimitController>;
@@ -563,8 +651,12 @@ export class EmbeddingClient {
     this.rateLimitersByKey = this.buildRateLimitersByKey();
   }
 
+  get preferredBatchSize(): number {
+    return this.config.batchSize ?? 20;
+  }
+
   /**
-   * 构建 API Key 池：优先使用 apiKeys，缺失时回退到 apiKey
+   * 构建 API Key 池：优先使用 apiKeys，缺失时回退到 apiKey（本地免密服务返回单空串槽位）
    */
   private buildApiKeyPool(): string[] {
     const configuredKeys = Array.isArray(this.config.apiKeys)
@@ -575,7 +667,7 @@ export class EmbeddingClient {
       return configuredKeys;
     }
 
-    return [this.config.apiKey];
+    return [this.config.apiKey?.trim() || ''];
   }
 
   private buildRateLimitersByKey(): Map<string, RateLimitController> {
@@ -640,25 +732,41 @@ export class EmbeddingClient {
   }
 
   /**
-   * 获取单个文本的 Embedding
+   * 获取单个文本的 Embedding（自动应用查询侧指令前缀）
    */
   async embed(text: string): Promise<number[]> {
-    const results = await this.embedBatch([text]);
+    const prepared = this.config.queryPrefix ? `${this.config.queryPrefix}${text}` : text;
+    const results = await this.embedPreparedBatch([prepared], [text], 1);
     return results[0].embedding;
   }
 
   /**
-   * 批量获取 Embedding
+   * 批量获取 Embedding（自动应用文档侧指令前缀，返回结果保留原始文本）
    * @param texts 待处理的文本数组
-   * @param batchSize 每批次发送的文本数量（默认 20）
+   * @param batchSize 每批次发送的文本数量（默认 preferredBatchSize）
    * @param onProgress 可选的进度回调 (completed, total) => void
    */
   async embedBatch(
     texts: string[],
-    batchSize = 20,
+    batchSize = this.preferredBatchSize,
     onProgress?: (completed: number, total: number) => void,
   ): Promise<EmbeddingResult[]> {
     if (texts.length === 0) {
+      return [];
+    }
+    const prepared = this.config.documentPrefix
+      ? texts.map((text) => `${this.config.documentPrefix}${text}`)
+      : texts;
+    return this.embedPreparedBatch(prepared, texts, batchSize, onProgress);
+  }
+
+  private async embedPreparedBatch(
+    preparedTexts: string[],
+    originalTexts: string[],
+    batchSize: number,
+    onProgress?: (completed: number, total: number) => void,
+  ): Promise<EmbeddingResult[]> {
+    if (preparedTexts.length === 0) {
       return [];
     }
 
@@ -667,47 +775,61 @@ export class EmbeddingClient {
         ? (this.config as { cacheBaseDir?: string }).cacheBaseDir
         : undefined;
     const cache = new EmbeddingCache(this.config.model, cacheBaseDir);
-    const { hits, misses } = await cache.getMany(texts);
+    const { hits, misses } = await cache.getMany(preparedTexts);
 
-    const hitRate = ((hits.size / texts.length) * 100).toFixed(1);
-    logger.info(
-      { total: texts.length, hits: hits.size, hitRate: `${hitRate}%` },
-      'Embedding cache check finished',
-    );
+    if (preparedTexts.length > 1) {
+      const hitRate = ((hits.size / preparedTexts.length) * 100).toFixed(1);
+      logger.info(
+        { total: preparedTexts.length, hits: hits.size, hitRate: `${hitRate}%` },
+        'Embedding cache check finished',
+      );
+    }
 
     if (misses.length === 0) {
-      const results: EmbeddingResult[] = [];
-      for (let i = 0; i < texts.length; i++) {
+      return preparedTexts.map((_, i) => {
         const embedding = hits.get(i);
         if (!embedding) {
           throw new Error(`Missing embedding for text at index ${i}`);
         }
-        results.push({
-          text: texts[i],
+        return {
+          text: originalTexts[i],
           embedding,
           index: i,
-        });
-      }
-      return results;
+        };
+      });
     }
 
-    const missTexts = misses.map((m) => m.text);
+    // 超过单批上限时按文本长度稳定排序再切批，降低短长混排导致的 padding 计算浪费
+    const missItems = [...misses];
+    if (missItems.length > batchSize) {
+      missItems.sort((a, b) => a.text.length - b.text.length);
+    }
 
-    // 将 missing texts 分批
-    const batches: string[][] = [];
-    for (let i = 0; i < missTexts.length; i += batchSize) {
-      batches.push(missTexts.slice(i, i + batchSize));
+    const batches: Array<{ texts: string[]; origIndices: number[] }> = [];
+    for (let i = 0; i < missItems.length; i += batchSize) {
+      const slice = missItems.slice(i, i + batchSize);
+      batches.push({
+        texts: slice.map((item) => item.text),
+        origIndices: slice.map((item) => item.originalIndex),
+      });
     }
 
     // 创建进度追踪器（传入外部回调）
     const progress = new ProgressTracker(batches.length, onProgress);
     const controller = new AbortController();
+    const abortAll = () => controller.abort();
 
     try {
       // 使用速率限制控制器处理各批次
       const batchResults = await Promise.all(
-        batches.map((batch, batchIndex) =>
-          this.processWithRateLimit(batch, batchIndex * batchSize, progress, controller.signal),
+        batches.map((batch) =>
+          this.processWithRateLimit(
+            batch.texts,
+            batch.origIndices,
+            progress,
+            controller.signal,
+            abortAll,
+          ),
         ),
       );
 
@@ -716,33 +838,26 @@ export class EmbeddingClient {
 
       const apiResults = batchResults.flat();
 
-      // Save new embeddings to cache
-      const newEmbeddings = apiResults.map((r) => r.embedding);
-      await cache.putMany(missTexts, newEmbeddings);
+      // 保存新生成的向量到缓存
+      await cache.putMany(
+        apiResults.map((item) => preparedTexts[item.index]),
+        apiResults.map((item) => item.embedding),
+      );
 
-      // Merge cached hits and new API results
-      const finalResults: EmbeddingResult[] = new Array(texts.length);
-
-      // Insert hits
+      // 合并缓存命中与 API 结果，并按原始索引还原顺序与原始文本
+      const ordered = new Array<EmbeddingResult>(preparedTexts.length);
       for (const [originalIndex, embedding] of hits.entries()) {
-        finalResults[originalIndex] = {
-          text: texts[originalIndex],
+        ordered[originalIndex] = {
+          text: originalTexts[originalIndex],
           embedding,
           index: originalIndex,
         };
       }
-
-      // Insert api results using misses mapping
-      for (let idx = 0; idx < apiResults.length; idx++) {
-        const originalIndex = misses[idx].originalIndex;
-        finalResults[originalIndex] = {
-          text: texts[originalIndex],
-          embedding: apiResults[idx].embedding,
-          index: originalIndex,
-        };
+      for (const item of apiResults) {
+        ordered[item.index] =
+          originalTexts !== preparedTexts ? { ...item, text: originalTexts[item.index] } : item;
       }
-
-      return finalResults;
+      return ordered;
     } catch (err) {
       controller.abort();
       progress.cancel();
@@ -755,9 +870,10 @@ export class EmbeddingClient {
    */
   private async processWithRateLimit(
     texts: string[],
-    startIndex: number,
+    origIndices: number[],
     progress: ProgressTracker,
     signal?: AbortSignal,
+    abortAll?: () => void,
   ): Promise<EmbeddingResult[]> {
     const MAX_NETWORK_RETRIES = 3;
     const INITIAL_RETRY_DELAY_MS = 1000;
@@ -800,7 +916,7 @@ export class EmbeddingClient {
       try {
         const result = await this.processBatch(
           texts,
-          startIndex,
+          origIndices,
           progress,
           signal,
           currentApiKey,
@@ -814,10 +930,17 @@ export class EmbeddingClient {
           throw new Error('Embedding 批处理已中止');
         }
 
-        const error = err as { message?: string; code?: string };
+        const error = err as {
+          message?: string;
+          code?: string;
+          status?: number;
+          apiCode?: number | string;
+        };
         const errorMessage = error.message || '';
-        const isRateLimited = errorMessage.includes('429') || errorMessage.includes('rate');
+        const isRateLimited =
+          error.status === 429 || errorMessage.includes('429') || errorMessage.includes('rate');
         const isNetworkError = this.isNetworkError(err);
+        const isTransientServerError = this.isTransientServerError(err);
         const isPayloadTooLarge = this.isPayloadTooLarge(err);
         const isAuthErr = this.isAuthError(err);
 
@@ -825,20 +948,25 @@ export class EmbeddingClient {
           rateLimiter.releaseForRetry();
           await rateLimiter.triggerRateLimit();
           networkRetries = 0;
-        } else if (isNetworkError && networkRetries < MAX_NETWORK_RETRIES) {
+        } else if (
+          (isNetworkError || isTransientServerError) &&
+          networkRetries < MAX_NETWORK_RETRIES
+        ) {
           networkRetries++;
           const delayMs = INITIAL_RETRY_DELAY_MS * 2 ** (networkRetries - 1);
           logger.warn(
             {
               error: errorMessage,
+              status: error.status,
+              apiCode: error.apiCode,
               retry: networkRetries,
               maxRetries: MAX_NETWORK_RETRIES,
               delayMs,
             },
-            '网络错误，准备重试',
+            isTransientServerError ? '上游服务过载，准备重试' : '网络错误，准备重试',
           );
           rateLimiter.releaseForRetry();
-          // 保留现有契约：网络重试会轮询到下一个 Key，而不是固定复用当前 Key。
+          // 保留现有契约：网络/过载重试会轮询到下一个 Key，而不是固定复用当前 Key。
           currentKeyIndex = null;
           currentApiKey = null;
           await sleep(delayMs);
@@ -859,6 +987,8 @@ export class EmbeddingClient {
             rateLimiter.releaseForRetry();
             networkRetries = 0;
           } else {
+            // 释放并发槽位前先触发全批取消，防止 FIFO 队列在微任务内唤醒后续批次发出冗余请求
+            abortAll?.();
             rateLimiter.releaseFailure();
             throw err;
           }
@@ -868,6 +998,8 @@ export class EmbeddingClient {
           const splitIndex = Math.ceil(texts.length / 2);
           const leftTexts = texts.slice(0, splitIndex);
           const rightTexts = texts.slice(splitIndex);
+          const leftIndices = origIndices.slice(0, splitIndex);
+          const rightIndices = origIndices.slice(splitIndex);
 
           // 一个批次拆分为两个批次，总数 +1
           progress.expandTotal(1);
@@ -884,22 +1016,28 @@ export class EmbeddingClient {
 
           const leftResults = await this.processWithRateLimit(
             leftTexts,
-            startIndex,
+            leftIndices,
             progress,
             signal,
+            abortAll,
           );
           const rightResults = await this.processWithRateLimit(
             rightTexts,
-            startIndex + leftTexts.length,
+            rightIndices,
             progress,
             signal,
+            abortAll,
           );
           return [...leftResults, ...rightResults];
         } else {
+          abortAll?.();
           rateLimiter.releaseFailure();
 
-          if (isNetworkError) {
-            logger.error({ error: errorMessage, retries: networkRetries }, '网络错误重试次数耗尽');
+          if (isNetworkError || isTransientServerError) {
+            logger.error(
+              { error: errorMessage, retries: networkRetries },
+              isTransientServerError ? '上游服务过载重试次数耗尽' : '网络错误重试次数耗尽',
+            );
           }
 
           throw err;
@@ -956,14 +1094,25 @@ export class EmbeddingClient {
   }
 
   /**
-   * 判断是否为请求体过大错误（HTTP 413）
+   * 判断是否为请求体或上下文 token 超限错误（HTTP 413、SiliconFlow 20015 等）
    */
   private isPayloadTooLarge(err: unknown): boolean {
-    const error = err as { message?: string; code?: string };
+    const error = err as {
+      message?: string;
+      code?: string | number;
+      status?: number;
+      apiCode?: string | number;
+    };
     const message = (error.message || '').toLowerCase();
-    const code = (error.code || '').toString().toLowerCase();
+    const code = (error.code ?? '').toString().toLowerCase();
+    const apiCode = (error.apiCode ?? '').toString().toLowerCase();
 
-    if (message.includes('413')) {
+    if (error.status === 413 || code === '413' || message.includes('413')) {
+      return true;
+    }
+
+    // SiliconFlow 在批量超过 8192 token 上限时常返回 HTTP 400 + code=20015
+    if (apiCode === '20015' || code === '20015') {
       return true;
     }
 
@@ -972,6 +1121,13 @@ export class EmbeddingClient {
       'request entity too large',
       'content too large',
       'entity too large',
+      'the parameter is invalid',
+      'parameter is invalid',
+      'maximum context length',
+      'exceeds the maximum',
+      'too many tokens',
+      'token limit',
+      'input is too long',
     ];
 
     for (const pattern of payloadTooLargePatterns) {
@@ -980,7 +1136,29 @@ export class EmbeddingClient {
       }
     }
 
-    return code === '413';
+    return false;
+  }
+
+  /**
+   * 判断是否为上游瞬时过载错误（502/503/504 或过载提示；不包含 500）
+   */
+  private isTransientServerError(err: unknown): boolean {
+    const error = err as { message?: string; status?: number };
+    if (error.status === 502 || error.status === 503 || error.status === 504) {
+      return true;
+    }
+
+    const message = (error.message || '').toLowerCase();
+    const transientPatterns = [
+      'overloaded',
+      'try again later',
+      'service unavailable',
+      'temporarily unavailable',
+      'bad gateway',
+      'gateway timeout',
+    ];
+
+    return transientPatterns.some((pattern) => message.includes(pattern));
   }
 
   /**
@@ -988,6 +1166,9 @@ export class EmbeddingClient {
    */
   private isAuthError(err: unknown): boolean {
     const error = err as { message?: string; status?: number };
+    if (error.status === 401 || error.status === 403) {
+      return true;
+    }
     const message = (error.message || '').toLowerCase();
     return (
       message.includes('401') ||
@@ -1002,7 +1183,7 @@ export class EmbeddingClient {
    */
   private async processBatch(
     texts: string[],
-    startIndex: number,
+    origIndices: number[],
     progress: ProgressTracker,
     signal: AbortSignal | undefined,
     apiKey: string,
@@ -1011,30 +1192,43 @@ export class EmbeddingClient {
     const requestBody: EmbeddingRequest = {
       model: this.config.model,
       input: texts,
-      encoding_format: 'float',
+      // 本机回环服务启用 base64 传输，省去大批量浮点 JSON 序列化开销
+      encoding_format: isLoopbackUrl(this.config.baseUrl) ? 'base64' : 'float',
     };
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (apiKey.trim().length > 0) {
+      headers.Authorization = `Bearer ${apiKey}`;
+    }
 
     const response = await fetch(this.config.baseUrl, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
+      headers,
       body: JSON.stringify(requestBody),
-      signal,
+      signal: createRequestSignal(signal),
     });
 
     const data = (await response.json()) as EmbeddingResponse & EmbeddingErrorResponse;
 
     if (!response.ok || data.error) {
-      const errorMsg = data.error?.message || `HTTP ${response.status}`;
-      throw new Error(`Embedding API 错误: ${errorMsg}`);
+      // 兼容 OpenAI `{error:{message}}` 与 SiliconFlow `{code,message}` 两种错误体
+      const errorMsg =
+        data.error?.message ||
+        data.message ||
+        (typeof data.code !== 'undefined' ? `code=${data.code}` : undefined) ||
+        `HTTP ${response.status}`;
+      const apiErr: EmbeddingApiError = new Error(`Embedding API 错误: ${errorMsg}`);
+      apiErr.status = response.status;
+      apiErr.apiCode = data.code ?? data.error?.code;
+      throw apiErr;
     }
 
     const results: EmbeddingResult[] = data.data.map((item) => ({
       text: texts[item.index],
-      embedding: item.embedding,
-      index: startIndex + item.index,
+      embedding: decodeEmbeddingVector(item.embedding),
+      index: origIndices[item.index],
     }));
 
     // 记录批次完成（进度追踪器会定时输出）
@@ -1060,7 +1254,7 @@ export class EmbeddingClient {
    */
   getRateLimiterStatus(): ReturnType<RateLimitController['getStatus']> {
     const firstKey = this.apiKeyPool[0];
-    const limiter = firstKey ? this.rateLimitersByKey.get(firstKey) : null;
+    const limiter = firstKey !== undefined ? this.rateLimitersByKey.get(firstKey) : null;
     if (!limiter) {
       throw new Error('当前没有可用的 Embedding 速率限制器');
     }
@@ -1069,13 +1263,17 @@ export class EmbeddingClient {
 }
 
 /**
- * 创建默认的 Embedding 客户端实例
+ * 创建默认的 Embedding 客户端实例。
+ * EMBEDDINGS_PROVIDER=local 时走本机 CPU 模型，否则保持远程 API。
  */
-let defaultClient: EmbeddingClient | null = null;
+let defaultClient: EmbeddingProvider | null = null;
 
-export function getEmbeddingClient(): EmbeddingClient {
+export function getEmbeddingClient(): EmbeddingProvider {
   if (!defaultClient) {
-    defaultClient = new EmbeddingClient();
+    defaultClient =
+      getEmbeddingProvider() === 'local'
+        ? new LocalEmbeddingClient(getLocalEmbeddingConfig())
+        : new EmbeddingClient();
   }
   return defaultClient;
 }
@@ -1086,7 +1284,9 @@ export function getEmbeddingClient(): EmbeddingClient {
  * 用于在配置热更新后强制重新读取最新的环境变量快照。
  */
 export function resetEmbeddingClient(): void {
+  const current = defaultClient;
   defaultClient = null;
+  void current?.dispose?.();
 }
 
 function sleep(ms: number): Promise<void> {

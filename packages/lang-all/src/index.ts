@@ -1,20 +1,21 @@
+import { createRuntime as createCRuntime } from '@nv876620-design/ace-lang-c';
+import { createRuntime as createCppRuntime } from '@nv876620-design/ace-lang-cpp';
+import { createRuntime as createCSharpRuntime } from '@nv876620-design/ace-lang-csharp';
+import { createRuntime as createJavaRuntime } from '@nv876620-design/ace-lang-java';
+import { createRuntime as createKotlinRuntime } from '@nv876620-design/ace-lang-kotlin';
+import { createRuntime as createPhpRuntime } from '@nv876620-design/ace-lang-php';
+import { createRuntime as createRubyRuntime } from '@nv876620-design/ace-lang-ruby';
+import { createRuntime as createRustRuntime } from '@nv876620-design/ace-lang-rust';
+import { createRuntime as createSwiftRuntime } from '@nv876620-design/ace-lang-swift';
+import { createRuntime as createTypeScriptRuntime } from '@nv876620-design/ace-lang-typescript';
 import type Parser from 'tree-sitter';
-import { createRuntime as createTypeScriptRuntime } from '@alistar.max/ace-lang-typescript';
-import { createRuntime as createKotlinRuntime } from '@alistar.max/ace-lang-kotlin';
-import { createRuntime as createCSharpRuntime } from '@alistar.max/ace-lang-csharp';
-import { createRuntime as createCppRuntime } from '@alistar.max/ace-lang-cpp';
-import { createRuntime as createJavaRuntime } from '@alistar.max/ace-lang-java';
-import { createRuntime as createRubyRuntime } from '@alistar.max/ace-lang-ruby';
-import { createRuntime as createCRuntime } from '@alistar.max/ace-lang-c';
-import { createRuntime as createPhpRuntime } from '@alistar.max/ace-lang-php';
-import { createRuntime as createRustRuntime } from '@alistar.max/ace-lang-rust';
-import { createRuntime as createSwiftRuntime } from '@alistar.max/ace-lang-swift';
 
 export interface LanguageRuntime {
   id: string;
   languages: readonly string[];
   canParse(language: string): boolean;
   getParser(language: string): Promise<Parser | null>;
+  getGrammar?(language: string): Promise<unknown | null>;
 }
 
 class AllRuntime implements LanguageRuntime {
@@ -33,12 +34,21 @@ class AllRuntime implements LanguageRuntime {
     createSwiftRuntime(),
   ];
 
-  readonly languages = Array.from(
-    new Set(this.runtimes.flatMap((runtime) => runtime.languages)),
-  );
+  readonly languages = Array.from(new Set(this.runtimes.flatMap((runtime) => runtime.languages)));
 
   canParse(language: string): boolean {
     return this.runtimes.some((runtime) => runtime.canParse(language));
+  }
+
+  async getGrammar(language: string): Promise<unknown | null> {
+    for (const runtime of this.runtimes) {
+      if (!runtime.canParse(language) || typeof runtime.getGrammar !== 'function') continue;
+
+      const grammar = await runtime.getGrammar(language);
+      if (grammar) return grammar;
+    }
+
+    return null;
   }
 
   async getParser(language: string): Promise<Parser | null> {

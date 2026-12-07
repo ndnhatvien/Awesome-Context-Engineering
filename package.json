@@ -1,6 +1,6 @@
 {
   "name": "@nv876620-design/ace-recall",
-  "version": "0.2.0",
+  "version": "0.2.6",
   "description": "Awesome Context Engineering - A powerful context weaving tool for AI agents",
   "license": "MIT",
   "author": "nv876620-design",
@@ -25,14 +25,14 @@
     "dist/**/*.d.ts"
   ],
   "engines": {
-    "node": ">=20 <24"
+    "node": ">=20 <25"
   },
   "scripts": {
     "build": "tsup src/index.ts --format esm --dts --out-dir dist --sourcemap --clean",
     "build:release": "tsup src/index.ts --format esm --dts --out-dir dist --clean",
     "dev": "tsup src/index.ts --format esm --dts --out-dir dist --sourcemap --watch",
     "fmt": "biome check --write ./src",
-    "test": "tsx tests/language-support.test.ts && tsx tests/runtime/registry.test.ts && tsx tests/runtime/workspace-packages.test.ts && tsx tests/runtime/plugin-loader.test.ts && tsx tests/runtime/config-multi-key.test.ts && tsx tests/runtime/cli-behavior.test.ts && tsx tests/runtime/embedding-client.test.ts && tsx tests/runtime/reranker-client.test.ts && tsx tests/runtime/multi-key-docs.test.ts && tsx tests/runtime/parser-pool.test.ts && tsx tests/runtime/fallback-split.test.ts && tsx tests/runtime/search-rerank-fallback.test.ts && tsx tests/runtime/chunk-fts-content.test.ts && tsx tests/runtime/query-channel-build.test.ts && tsx tests/runtime/search-query-routing.test.ts && tsx tests/runtime/per-file-cap.test.ts && tsx tests/runtime/scanner-coverage-expansion.test.ts && tsx tests/runtime/chunk-fts-fields.test.ts && tsx tests/runtime/chunks-fts-search.test.ts && tsx tests/runtime/chunk-index-consistency.test.ts && tsx tests/runtime/feedback-loop.test.ts && tsx tests/runtime/lock-regression.test.ts && tsx tests/runtime/index-healing-convergence.test.ts && tsx tests/runtime/context-packer.test.ts && tsx tests/runtime/graph-expander.test.ts && tsx tests/runtime/language-filter.test.ts && tsx tests/runtime/install-guard.test.ts && tsx tests/runtime/chunking-performance-profile.test.ts && tsx tests/runtime/encoding-read.test.ts && tsx tests/runtime/files-fts-rebuild.test.ts && tsx tests/runtime/batch-index-resilience.test.ts && tsx tests/runtime/batch-index-resilience-integration.test.ts && tsx tests/runtime/runtime-resource-governance.test.ts && tsx tests/runtime/http-server.test.ts && tsx tests/runtime/embedding-cache.test.ts && tsx tests/runtime/generated-files.test.ts && tsx tests/runtime/sse-session.test.ts && tsx tests/runtime/agents-api.test.ts && tsx tests/runtime/graph-extractor.test.ts && tsx tests/runtime/graph-lifecycle.test.ts && tsx tests/runtime/graph-schema.test.ts && tsx tests/runtime/graph-service.test.ts && tsx tests/runtime/progress-heartbeat.test.ts && tsx tests/runtime/agent-memory.test.ts && tsx tests/runtime/cce-features.test.ts && tsx tests/runtime/mnemosyne-features.test.ts && tsx tests/runtime/vercel-supabase.test.ts && tsx tests/runtime/test-script-completeness.test.ts",
+    "test": "tsx tests/language-support.test.ts && tsx tests/runtime/registry.test.ts && tsx tests/runtime/workspace-packages.test.ts && tsx tests/runtime/plugin-loader.test.ts && tsx tests/runtime/config-multi-key.test.ts && tsx tests/runtime/local-embedding-config.test.ts && tsx tests/runtime/cli-behavior.test.ts && tsx tests/runtime/embedding-client.test.ts && tsx tests/runtime/reranker-client.test.ts && tsx tests/runtime/multi-key-docs.test.ts && tsx tests/runtime/parser-pool.test.ts && tsx tests/runtime/fallback-split.test.ts && tsx tests/runtime/oversized-chunk-split.test.ts && tsx tests/runtime/search-rerank-fallback.test.ts && tsx tests/runtime/chunk-fts-content.test.ts && tsx tests/runtime/query-channel-build.test.ts && tsx tests/runtime/search-query-routing.test.ts && tsx tests/runtime/per-file-cap.test.ts && tsx tests/runtime/scanner-coverage-expansion.test.ts && tsx tests/runtime/chunk-fts-fields.test.ts && tsx tests/runtime/chunks-fts-search.test.ts && tsx tests/runtime/chunk-index-consistency.test.ts && tsx tests/runtime/feedback-loop.test.ts && tsx tests/runtime/lock-regression.test.ts && tsx tests/runtime/index-healing-convergence.test.ts && tsx tests/runtime/context-packer.test.ts && tsx tests/runtime/graph-expander.test.ts && tsx tests/runtime/language-filter.test.ts && tsx tests/runtime/install-guard.test.ts && tsx tests/runtime/chunking-performance-profile.test.ts && tsx tests/runtime/encoding-read.test.ts && tsx tests/runtime/files-fts-rebuild.test.ts && tsx tests/runtime/batch-index-resilience.test.ts && tsx tests/runtime/batch-index-resilience-integration.test.ts && tsx tests/runtime/runtime-resource-governance.test.ts && tsx tests/runtime/semantic-splitter-upstream.test.ts && tsx tests/runtime/scanner-read-hardening.test.ts && tsx tests/runtime/storage-idempotency.test.ts && tsx tests/runtime/fts-short-token.test.ts && tsx tests/runtime/retrieval-plan.test.ts && tsx tests/runtime/vector-store-batch-safety.test.ts && tsx tests/runtime/fts-rowid-map.test.ts && tsx tests/runtime/indexer-pipeline.test.ts && tsx tests/runtime/self-hosted-embedding.test.ts && tsx tests/runtime/http-server.test.ts && tsx tests/runtime/embedding-cache.test.ts && tsx tests/runtime/generated-files.test.ts && tsx tests/runtime/sse-session.test.ts && tsx tests/runtime/agents-api.test.ts && tsx tests/runtime/graph-extractor.test.ts && tsx tests/runtime/graph-lifecycle.test.ts && tsx tests/runtime/graph-schema.test.ts && tsx tests/runtime/graph-service.test.ts && tsx tests/runtime/progress-heartbeat.test.ts && tsx tests/runtime/agent-memory.test.ts && tsx tests/runtime/cce-features.test.ts && tsx tests/runtime/mnemosyne-features.test.ts && tsx tests/runtime/vercel-supabase.test.ts && tsx tests/runtime/test-script-completeness.test.ts",
     "test:runtime": "tsx tests/runtime/registry.test.ts",
     "test:e2e:mcp": "pnpm build && tsx tests/mcp-e2e-smoke.ts",
     "prepublishOnly": "pnpm test",
@@ -45,6 +45,7 @@
     "benchmark:tune": "tsx src/search/eval/runAutoTune.ts tests/benchmark/fixtures/sample-auto-tune-dataset.jsonl --target mrr --k 1,3,5 --top 3"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.1",
     "@lancedb/lancedb": "^0.22.0",
     "@modelcontextprotocol/sdk": "^1.25.1",
     "better-sqlite3": "^12.5.0",
@@ -56,15 +57,28 @@
     "fdir": "^6.5.0",
     "iconv-lite": "^0.7.1",
     "ignore": "^7.0.5",
+    "onnxruntime-node": "1.24.3",
     "p-limit": "^7.2.0",
     "passport": "^0.7.0",
     "passport-google-oauth20": "^2.0.0",
     "pino": "^10.1.0",
-    "tree-sitter": "^0.25.0",
+    "tree-sitter": "^0.25.1",
     "tree-sitter-go": "0.25.0",
     "tree-sitter-javascript": "0.25.0",
     "tree-sitter-python": "0.25.0",
     "zod": "^4.2.1"
+  },
+  "optionalDependencies": {
+    "@nv876620-design/ace-lang-c": "^0.2.0",
+    "@nv876620-design/ace-lang-cpp": "^0.2.0",
+    "@nv876620-design/ace-lang-csharp": "^0.2.0",
+    "@nv876620-design/ace-lang-java": "^0.2.0",
+    "@nv876620-design/ace-lang-kotlin": "^0.2.0",
+    "@nv876620-design/ace-lang-php": "^0.2.0",
+    "@nv876620-design/ace-lang-ruby": "^0.2.0",
+    "@nv876620-design/ace-lang-rust": "^0.2.0",
+    "@nv876620-design/ace-lang-swift": "^0.2.0",
+    "@nv876620-design/ace-lang-typescript": "^0.2.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.3.10",

@@ -6,6 +6,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cac from 'cac';
+import { formatIndexSummary } from './cli/indexSummary.js';
 import { DEFAULT_ENV_TEMPLATE } from './config.js';
 import { generateProjectId, initDb } from './db/index.js';
 import { SavingsLedger } from './ledger/index.js';
@@ -91,14 +92,30 @@ cli
   });
 
 cli
+  .command('model [action] [model]', '管理本地 Embedding 模型（install/list/use/remove）')
+  .option('--yes', '删除模型时确认执行')
+  .action(
+    async (action: string | undefined, model: string | undefined, options: { yes?: boolean }) => {
+      try {
+        const { runModelCommand } = await import('./cli/model.js');
+        await runModelCommand(action, model, options);
+      } catch (err) {
+        const error = err as { message?: string; stack?: string };
+        logger.error({ err, stack: error.stack }, `模型命令失败: ${error.message}`);
+        process.exit(1);
+      }
+    },
+  );
+
+cli
   .command('index [path]', '扫描代码库并建立索引')
   .option('-f, --force', '强制重新索引')
   .action(async (targetPath: string | undefined, options: { force?: boolean }) => {
     const rootPath = targetPath ? path.resolve(targetPath) : process.cwd();
     const projectId = generateProjectId(rootPath);
 
-    logger.info(`开始扫描: ${rootPath}`);
-    logger.info(`项目 ID: ${projectId}`);
+    logger.debug(`开始扫描: ${rootPath}`);
+    logger.debug(`项目 ID: ${projectId}`);
     if (options.force) {
       logger.info('强制重新索引: 是');
     }
@@ -129,13 +146,8 @@ cli
         10 * 60 * 1000,
       );
 
-      process.stdout.write('\n');
-
       const duration = ((Date.now() - startTime) / 1000).toFixed(2);
-      logger.info(`索引完成 (${duration}s)`);
-      logger.info(
-        `总数:${stats.totalFiles} 新增:${stats.added} 修改:${stats.modified} 未变:${stats.unchanged} 删除:${stats.deleted} 跳过:${stats.skipped} 错误:${stats.errors}`,
-      );
+      logger.info(formatIndexSummary(stats, duration));
     } catch (err) {
       const error = err as { message?: string; stack?: string };
       logger.error({ err, stack: error.stack }, `索引失败: ${error.message}`);

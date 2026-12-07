@@ -9,7 +9,7 @@ on:
 jobs:
   smoke-install:
     name: Node 22 · ${{ matrix.pm }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -22,7 +22,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
         with:
-          version: 10
+          version: 11
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -57,19 +57,10 @@ jobs:
           TMP_DIR="$(mktemp -d)"
           cd "$TMP_DIR"
           npm init -y >/dev/null
-          node - <<'NODE'
-          const fs = require('fs');
-          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-          pkg.pnpm = {
-            onlyBuiltDependencies: [
-              'tree-sitter',
-              'better-sqlite3',
-              'tree-sitter-go',
-              'tree-sitter-javascript',
-              'tree-sitter-python',
-            ],
-          };
-          fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
-          NODE
+          # pnpm 11 对 file: 依赖不信任包名白名单（版本不是 semver），
+          # 本地 tarball 的 preinstall 必须整单放行，否则 ERR_PNPM_IGNORED_BUILDS。
+          cat > pnpm-workspace.yaml <<'EOF'
+          dangerouslyAllowAllBuilds: true
+          EOF
           pnpm add "$GITHUB_WORKSPACE/${{ steps.pack.outputs.tgz }}"
           pnpm exec ace --version

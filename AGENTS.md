@@ -34,6 +34,7 @@ ace search                 # 本地检索
 ace mcp                    # 启动 MCP 服务端 (stdio)
 ace mcp-http               # 启动 MCP HTTP 服务端 (默认 :3000)
 ace doctor .               # 索引一致性审计（--repair 自动修复）
+ace model list             # 查看内置本地 Embedding 模型
 ace feedback .             # 隐式反馈闭环摘要（--days 7 --top 10）
 ace tune <dataset>         # 离线自动调参（--target mrr --k 1,3,5）
 ```
@@ -107,7 +108,7 @@ scanner/
 
 - **LanguageRuntime** (`LanguageRuntime.ts`): 接口定义 — `id`, `languages`, `canParse()`, `createParser()`
 - **RuntimeRegistry** (`RuntimeRegistry.ts`): 语言→Runtime 注册表，支持索引查询和遍历回退
-- **PluginLoader** (`PluginLoader.ts`): 动态 `import()` npm 插件包，约定 `createRuntime()` 导出。默认候选为 `TypeScript`、`Kotlin`、`Java`、`Rust` 的单语言插件包，加载失败仅 warn 不抛异常
+- **PluginLoader** (`PluginLoader.ts`): 动态 `import()` npm 插件包，约定 `createRuntime()` 导出。默认候选覆盖全部 10 个单语言插件包（TypeScript、Kotlin、Java、Rust、C、C++、C#、PHP、Ruby、Swift），通过根 `optionalDependencies` 随主包默认安装，加载失败仅 warn 不抛异常
 - **BuiltinRuntimeTs25** (`BuiltinRuntimeTs25.ts`): 内置 tree-sitter 运行时，覆盖 JS/Python/Go
 
 ### GraphExpander — E1/E2/E3 扩展
@@ -142,7 +143,7 @@ scanner/
 ## Code Conventions
 
 - TypeScript ESM (`"type": "module"`)，所有相对导入带 `.js` 后缀
-- tsup 打包，Node.js >= 20 且 < 24（`.node-version` 固定 22），pnpm 包管理
+- tsup 打包，Node.js >= 20 且 < 25（`.node-version` 与 CI 固定 22，安装允许 Node 24），pnpm 包管理
 - 核心流程必须有中文注释
 - 环境变量通过 `src/config.ts` 统一读取，不直接读 `process.env`
 - CI 流水线: `biome check` → `tsc --noEmit` → `build` → `test`
@@ -152,3 +153,12 @@ scanner/
 pnpm build
 pnpm link --global
 ```
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues for this repo. See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.

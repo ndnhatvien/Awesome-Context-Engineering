@@ -7,6 +7,8 @@
 import { getRerankerConfig, type RerankerConfig } from '../config.js';
 import { logger } from '../utils/logger.js';
 
+const REQUEST_TIMEOUT_MS = 30_000;
+
 /** Rerank 请求体 */
 interface RerankRequest {
   model: string;
@@ -97,7 +99,7 @@ export class RerankerClient {
   }
 
   private nextApiKey(): string {
-    const key = this.apiKeys[this.apiKeyCursor] || this.config.apiKey;
+    const key = this.apiKeys[this.apiKeyCursor] ?? this.config.apiKey;
     this.apiKeyCursor = (this.apiKeyCursor + 1) % this.apiKeys.length;
     return key;
   }
@@ -138,14 +140,19 @@ export class RerankerClient {
     for (let attempt = 1; attempt <= retries; attempt++) {
       try {
         const apiKey = this.nextApiKey();
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+        };
+        if (apiKey.trim().length > 0) {
+          headers.Authorization = `Bearer ${apiKey}`;
+        }
 
         const response = await fetch(this.config.baseUrl, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${apiKey}`,
-          },
+          headers,
           body: JSON.stringify(requestBody),
+          // 单次调用必须有硬上限，否则半开连接会让 CLI/MCP 永久等待。
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
 
         const data = (await response.json()) as RerankResponse & RerankErrorResponse;

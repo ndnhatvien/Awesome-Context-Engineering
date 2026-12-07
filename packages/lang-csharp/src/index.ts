@@ -48,10 +48,12 @@ class Runtime implements LanguageRuntime {
       let grammar: TreeSitterLanguage | null = null;
 
       const exported = grammarModule.default ?? grammarModule;
-      if (exported && typeof exported === 'object' && 'nodeTypeInfo' in exported) {
+      if (
+        exported &&
+        typeof exported === 'object' &&
+        ('nodeTypeInfo' in exported || 'language' in exported)
+      ) {
         grammar = exported;
-      } else if (exported?.language) {
-        grammar = exported.language;
       } else if (exported?.['c_sharp']) {
         grammar = exported['c_sharp'];
       }
@@ -65,7 +67,9 @@ class Runtime implements LanguageRuntime {
       return grammar;
     } catch (err) {
       const error = err as { message?: string };
-      console.warn('[plugin-csharp] Failed to load grammar from ' + GRAMMAR_MODULE + ': ' + error.message);
+      console.warn(
+        '[plugin-csharp] Failed to load grammar from ' + GRAMMAR_MODULE + ': ' + error.message,
+      );
       return null;
     }
   }

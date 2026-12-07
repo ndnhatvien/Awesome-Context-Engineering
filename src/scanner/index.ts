@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { resetEmbeddingClient, resetRateLimitController } from '../api/embedding.js';
-import { getEmbeddingConfig } from '../config.js';
+import { getEmbeddingSpace } from '../config.js';
 import {
   batchDelete,
   batchUpdateMtime,
@@ -12,9 +12,12 @@ import {
   getAllFileMeta,
   getAllPaths,
   getFilesNeedingVectorIndex,
+  getPendingDeletions,
   getStoredEmbeddingDimensions,
+  getStoredEmbeddingSpace,
   initDb,
   setStoredEmbeddingDimensions,
+  setStoredEmbeddingSpace,
 } from '../db/index.js';
 import { closeAllIndexers, getIndexer } from '../indexer/index.js';
 import { logger } from '../utils/logger.js';
@@ -83,19 +86,33 @@ export async function scan(rootPath: string, options: ScanOptions = {}): Promise
     // 检查 embedding dimensions 是否变化
     let forceReindex = options.force ?? false;
     if (options.vectorIndex !== false) {
-      const currentDimensions = getEmbeddingConfig().dimensions;
+      const currentSpace = getEmbeddingSpace();
       const storedDimensions = getStoredEmbeddingDimensions(db);
+      const storedSpace = getStoredEmbeddingSpace(db);
+      const dimensionsChanged =
+        storedDimensions !== null && storedDimensions !== currentSpace.dimensions;
+      // 旧索引没有 space id。远程且维度未变时直接补记，不重建。
+      // 切到本地模型时即使维度相同也要重建，避免把 bge-m3 向量当成新模型的向量。
+      const spaceChanged =
+        storedSpace === null
+          ? currentSpace.provider === 'local' && storedDimensions !== null
+          : storedSpace !== currentSpace.spaceId;
 
-      if (storedDimensions !== null && storedDimensions !== currentDimensions) {
+      if (dimensionsChanged || spaceChanged) {
         logger.warn(
-          { stored: storedDimensions, current: currentDimensions },
-          'Embedding 维度变化，强制重新索引',
+          {
+            storedDimensions,
+            currentDimensions: currentSpace.dimensions,
+            storedSpace,
+            currentSpace: currentSpace.spaceId,
+          },
+          'Embedding 向量空间变化，强制重新索引',
         );
         forceReindex = true;
       }
 
-      // 更新存储的维度值
-      setStoredEmbeddingDimensions(db, currentDimensions);
+      setStoredEmbeddingDimensions(db, currentSpace.dimensions);
+      setStoredEmbeddingSpace(db, currentSpace.spaceId);
     }
 
     // 如果强制重新索引，清空数据库和向量索引
@@ -107,8 +124,8 @@ export async function scan(rootPath: string, options: ScanOptions = {}): Promise
 
       // 清空向量索引
       if (options.vectorIndex !== false) {
-        const embeddingConfig = getEmbeddingConfig();
-        const indexer = await getIndexer(projectId, embeddingConfig.dimensions);
+        const embeddingSpace = getEmbeddingSpace();
+        const indexer = await getIndexer(projectId, embeddingSpace.dimensions);
         const vectorClearStartedAt = Date.now();
         await indexer.clear();
         vectorClearElapsedMs = Date.now() - vectorClearStartedAt;
@@ -137,18 +154,12 @@ export async function scan(rootPath: string, options: ScanOptions = {}): Promise
       filePaths.map((p) => path.relative(rootPath, p).replace(/\\/g, '/')),
     );
 
-    // 处理文件（文件处理很快，不需要报告进度）
+    // 处理文件（processFiles 内部已通过 p-limit 控制自适应并发，不额外切分串行批次以免产生长尾等待）
     const processStartedAt = Date.now();
     const processTiming = createProcessTiming();
-    const results: ProcessResult[] = [];
-    const batchSize = 100;
-    for (let i = 0; i < filePaths.length; i += batchSize) {
-      const batch = filePaths.slice(i, i + batchSize);
-      const batchResults = await processFiles(rootPath, batch, knownFiles, {
-        timing: processTiming,
-      });
-      results.push(...batchResults);
-    }
+    const results = await processFiles(rootPath, filePaths, knownFiles, {
+      timing: processTiming,
+    });
     const processElapsedMs = Date.now() - processStartedAt;
 
     // 准备数据库操作
@@ -177,6 +188,10 @@ export async function scan(rootPath: string, options: ScanOptions = {}): Promise
           break;
 
         case 'skipped':
+          if (knownFiles.has(result.relPath)) {
+            // 曾被索引的文件若因超限或变成二进制而被跳过，需同步从索引中清理
+            deletedPaths.push(result.relPath);
+          }
           logger.debug({ path: result.relPath, reason: result.error }, '跳过文件');
           break;
 
@@ -202,6 +217,11 @@ export async function scan(rootPath: string, options: ScanOptions = {}): Promise
     // 增量更新
     const dbSyncStartedAt = Date.now();
     batchUpsert(db, toAdd, { ftsMode: forceReindex ? 'rebuild' : 'upsert' });
+    // SQLite 与 files_fts 写入完成后释放原始文件内容，减少向量索引阶段的内存峰值
+    for (const r of results) {
+      r.content = null;
+    }
+    toAdd.length = 0;
     batchUpdateMtime(db, toUpdateMtime);
     batchDelete(db, deletedPaths);
     const dbSyncElapsedMs = Date.now() - dbSyncStartedAt;
@@ -219,7 +239,7 @@ export async function scan(rootPath: string, options: ScanOptions = {}): Promise
     };
     const statsElapsedMs = Date.now() - statsStartedAt;
 
-    logger.info(
+    logger.debug(
       {
         files: filePaths.length,
         initFilterMs: initFilterElapsedMs,
@@ -244,8 +264,8 @@ export async function scan(rootPath: string, options: ScanOptions = {}): Promise
       resetEmbeddingClient();
       resetRateLimitController();
 
-      const embeddingConfig = getEmbeddingConfig();
-      const indexer = await getIndexer(projectId, embeddingConfig.dimensions);
+      const embeddingSpace = getEmbeddingSpace();
+      const indexer = await getIndexer(projectId, embeddingSpace.dimensions);
       indexer.resetEmbeddingClient();
 
       // 收集需要向量索引的文件：
@@ -262,9 +282,12 @@ export async function scan(rootPath: string, options: ScanOptions = {}): Promise
         .filter((r) => r.status === 'unchanged' && healingPathSet.has(r.relPath))
         .map((r) => r.absPath);
 
+      // 合并本次删除路径与历史遗留的 pending_deletions（如仅元数据扫描或中断清理残留）
+      const pathsToPurge = Array.from(new Set([...deletedPaths, ...getPendingDeletions(db)]));
+
       // 仅在确实存在向量层工作时报告进度，避免“无事可做”也显示准备阶段
       const hasVectorWorkCandidates =
-        needsVectorIndex.length > 0 || deletedPaths.length > 0 || healingFilePaths.length > 0;
+        needsVectorIndex.length > 0 || pathsToPurge.length > 0 || healingFilePaths.length > 0;
       if (hasVectorWorkCandidates) {
         options.onProgress?.(45, 100, 'Preparing vector index...');
       }
@@ -293,10 +316,10 @@ export async function scan(rootPath: string, options: ScanOptions = {}): Promise
           .map((r) => ({ ...r, status: 'modified' as const }));
       }
 
-      // 为 deleted 文件创建占位 ProcessResult
-      const deletedResults: ProcessResult[] = deletedPaths.map((path) => ({
+      // 为 deleted 文件（含 pending_deletions 恢复项）创建占位 ProcessResult
+      const deletedResults: ProcessResult[] = pathsToPurge.map((filePath) => ({
         absPath: '',
-        relPath: path,
+        relPath: filePath,
         hash: '',
         content: null,
         chunks: [],
@@ -324,15 +347,20 @@ export async function scan(rootPath: string, options: ScanOptions = {}): Promise
         }
 
         // 传递进度回调给 indexer（embedding API 调用是真正的耗时操作）
-        const indexStats = await indexer.indexFiles(db, allToIndex, (completed, total) => {
-          // 将 embedding 批次进度映射到 45-99 区间（保留 100 给最终完成）
-          const progress = 45 + Math.floor((completed / total) * 54);
-          options.onProgress?.(
-            progress,
-            100,
-            `Generating vector embeddings... (${completed}/${total} batches)`,
-          );
-        });
+        const indexStats = await indexer.indexFiles(
+          db,
+          allToIndex,
+          (completed, total) => {
+            // 将 embedding 批次进度映射到 45-99 区间（保留 100 给最终完成）
+            const progress = 45 + Math.floor((completed / total) * 54);
+            options.onProgress?.(
+              progress,
+              100,
+              `Generating vector embeddings... (${completed}/${total} batches)`,
+            );
+          },
+          { forceReindex },
+        );
         stats.vectorIndex = {
           indexed: indexStats.indexed,
           deleted: indexStats.deleted,
