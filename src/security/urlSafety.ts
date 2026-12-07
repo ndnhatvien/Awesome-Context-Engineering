@@ -4,7 +4,8 @@ import { BlockList, isIP } from 'node:net';
 type ResolvedAddress = { address: string; family: number };
 type Lookup = (hostname: string) => Promise<ResolvedAddress[]>;
 
-const blockedAddresses = new BlockList();
+const blockedIpv4Addresses = new BlockList();
+const blockedIpv6Addresses = new BlockList();
 const blockedSubnets: Array<[string, number, 'ipv4' | 'ipv6']> = [
   ['0.0.0.0', 8, 'ipv4'],
   ['10.0.0.0', 8, 'ipv4'],
@@ -34,7 +35,11 @@ const blockedSubnets: Array<[string, number, 'ipv4' | 'ipv6']> = [
   ['ff00::', 8, 'ipv6'],
 ];
 for (const [network, prefix, family] of blockedSubnets) {
-  blockedAddresses.addSubnet(network, prefix, family);
+  (family === 'ipv4' ? blockedIpv4Addresses : blockedIpv6Addresses).addSubnet(
+    network,
+    prefix,
+    family,
+  );
 }
 
 const DEFAULT_ALLOWED_HOSTS = [
@@ -65,6 +70,7 @@ export type UrlSafetyOptions = {
 export function isPublicAddress(address: string): boolean {
   const family = isIP(address);
   if (family === 0) return false;
+  const blockedAddresses = family === 4 ? blockedIpv4Addresses : blockedIpv6Addresses;
   return !blockedAddresses.check(address, family === 4 ? 'ipv4' : 'ipv6');
 }
 
