@@ -25,7 +25,7 @@ import { AVAILABLE_AGENT_TOOLS, createAgentRoutes } from './agentRoutes.js';
 import { createContextSyncRoutes } from './contextSyncRoutes.js';
 import { executeWithProgressHeartbeat } from './progressHeartbeat.js';
 import { sessionManager } from './sessionManager.js';
-import { authenticateMCP, getAuthUser, requireAuth } from './sseAuth.js';
+import { authenticateMCP, getAuthUser, requireAuth, requireHeaderAuth } from './sseAuth.js';
 import {
   agentMemorySchema,
   codebaseImpactSchema,
@@ -3232,7 +3232,7 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
   /**
    * GET /mcp/stats - Session statistics (authenticated)
    */
-  app.get('/mcp/stats', requireAuth, (_req: Request, res: Response) => {
+  app.get('/mcp/stats', requireHeaderAuth, (_req: Request, res: Response) => {
     const stats = sessionManager.getStats();
     res.json(stats);
   });
@@ -3240,7 +3240,7 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
   /**
    * POST /mcp - MCP JSON-RPC endpoint (authenticated)
    */
-  app.post('/mcp', requireAuth, async (req: Request, res: Response) => {
+  app.post('/mcp', requireHeaderAuth, async (req: Request, res: Response) => {
     try {
       // Update session activity if sessionId provided
       const sessionId = req.headers['x-session-id'] as string;
