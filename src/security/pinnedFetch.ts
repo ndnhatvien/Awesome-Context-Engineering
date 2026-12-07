@@ -13,6 +13,14 @@ let testTransport: TestTransport | undefined;
 export function setPinnedFetchTransportForTests(transport?: TestTransport): void {
   testTransport = transport;
 }
+
+type TestTransport = (input: string | URL, init?: RequestInit) => Promise<Response>;
+let testTransport: TestTransport | undefined;
+
+/** Internal test seam; not re-exported from the package entry point. */
+export function setPinnedFetchTransportForTests(transport?: TestTransport): void {
+  testTransport = transport;
+}
 type ResolvedAddress = { address: string; family: number };
 
 export function createPinnedLookup(address: ResolvedAddress): LookupFunction {
