@@ -3348,7 +3348,7 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
           return res.json({
             jsonrpc: '2.0',
             result: {
-              content: [{ type: 'text', text: `Error: ${error.message}` }],
+              content: [{ type: 'text', text: 'Internal error' }],
               isError: true,
             },
             id,
@@ -3369,7 +3369,7 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
       );
       return res.status(500).json({
         jsonrpc: '2.0',
-        error: { code: -32000, message: 'Internal server error', data: (err as Error).message },
+        error: { code: -32000, message: 'Internal server error' },
         id: null,
       });
     }
