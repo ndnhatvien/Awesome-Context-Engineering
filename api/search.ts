@@ -79,7 +79,7 @@ export default async function handler(
       payload = raw ? JSON.parse(raw) : {};
     }
 
-    const requestOverrides = applyRequestOverrides(req.headers, payload);
+    const requestOverrides = await applyRequestOverrides(req.headers, payload);
 
     const query =
       (payload.information_request as string) ||
