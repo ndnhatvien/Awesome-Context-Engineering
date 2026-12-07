@@ -46,8 +46,7 @@ export default async function handler(
     return;
   }
 
-  const auth = verifyHeaderAuth(req as unknown as Request);
-  if (!auth) {
+  if (!verifyHeaderAuth(req as unknown as Request)) {
     res.statusCode = 401;
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Cache-Control', 'no-store');
