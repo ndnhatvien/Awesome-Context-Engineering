@@ -275,6 +275,7 @@ describe('HTTP Server Tests', { concurrency: 1 }, () => {
         port: TEST_PORT,
         path: '/api/tokens?userId=test-user',
         method: 'GET',
+        headers: { Authorization: `Bearer ${authToken}` },
       });
 
       assert.equal(listRes.statusCode, 200);
@@ -291,6 +292,7 @@ describe('HTTP Server Tests', { concurrency: 1 }, () => {
         port: TEST_PORT,
         path: `/api/tokens/${createData.tokenId}`,
         method: 'DELETE',
+        headers: { Authorization: `Bearer ${authToken}` },
       });
 
       assert.equal(deleteRes.statusCode, 200);
