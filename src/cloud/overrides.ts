@@ -16,9 +16,9 @@ export function applyRequestOverrides(
   };
 
   const readString = (header: string, ...payloadKeys: string[]): string | undefined => {
-    const candidate = getHeader(header) ?? payloadKeys
-      .map((key) => payload?.[key])
-      .find((value) => value !== undefined);
+    const candidate =
+      getHeader(header) ??
+      payloadKeys.map((key) => payload?.[key]).find((value) => value !== undefined);
     if (candidate === undefined) return undefined;
     const normalizedCandidate =
       header === 'x-embeddings-dimensions' &&
@@ -67,8 +67,14 @@ export function applyRequestOverrides(
 
   const overrides: Record<string, string> = {};
   const values: Array<[string, string | undefined]> = [
-    ['EMBEDDINGS_API_KEYS', readString('x-embeddings-api-key', 'embeddings_api_key', 'embeddings_api_keys')],
-    ['EMBEDDINGS_API_KEY', readString('x-embeddings-api-key', 'embeddings_api_key', 'embeddings_api_keys')],
+    [
+      'EMBEDDINGS_API_KEYS',
+      readString('x-embeddings-api-key', 'embeddings_api_key', 'embeddings_api_keys'),
+    ],
+    [
+      'EMBEDDINGS_API_KEY',
+      readString('x-embeddings-api-key', 'embeddings_api_key', 'embeddings_api_keys'),
+    ],
     ['EMBEDDINGS_BASE_URL', readUrl('x-embeddings-base-url', 'embeddings_base_url')],
     ['EMBEDDINGS_MODEL', readString('x-embeddings-model', 'embeddings_model')],
     ['EMBEDDINGS_DIMENSIONS', readString('x-embeddings-dimensions', 'embeddings_dimensions')],
@@ -79,11 +85,8 @@ export function applyRequestOverrides(
     ['SUPABASE_URL', readUrl('x-supabase-url', 'supabase_url')],
     [
       'SUPABASE_SERVICE_ROLE_KEY',
-      readString(
-        'x-supabase-service-role-key',
-        'supabase_service_role_key',
-        'supabase_key',
-      ) ?? readString('x-supabase-key'),
+      readString('x-supabase-service-role-key', 'supabase_service_role_key', 'supabase_key') ??
+        readString('x-supabase-key'),
     ],
   ];
 
