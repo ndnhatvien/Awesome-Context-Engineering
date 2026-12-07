@@ -102,6 +102,9 @@ Chi tiết từng bước có tại [docs/DEPLOYMENT_VERCEL_SUPABASE.md](docs/DE
    # Create an Upstash Redis database and configure its REST credentials.
    UPSTASH_REDIS_REST_URL=https://your-database.upstash.io
    UPSTASH_REDIS_REST_TOKEN=your-upstash-rest-token
+
+# Optional: explicitly allow additional custom HTTPS provider hostnames (comma-separated)
+ACE_ALLOWED_PROVIDER_HOSTS=embeddings.example.com,reranker.example.com
    ```
    *(Các biến `EMBEDDINGS_*` và `RERANK_*` có thể điền trước hoặc cấu hình sau trong Dashboard / BYOK Settings).*
 3. Nhấn **Deploy**.
@@ -329,6 +332,10 @@ File cấu hình: `~/.ace/.env`
 SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=eyJh...
 ```
+
+### SSRF Protection for BYOK Provider URLs
+
+Request-supplied Embedding, Reranker, and Supabase URLs must use HTTPS, must not include credentials/query/fragment or non-standard ports, and must match a built-in provider hostname or an explicit `ACE_ALLOWED_PROVIDER_HOSTS` deployment allowlist. Hostnames are resolved before accepting the override; the request is rejected if DNS fails, returns no addresses, or any returned address is private, loopback, link-local, multicast, reserved, or otherwise special-use. IP-literal destinations are rejected. Custom self-hosted providers must be explicitly allowlisted by the deployment operator. The allowlist is exact-host by default; use `*.example.com` only when the operator intentionally trusts that entire subdomain namespace. This validation is defense in depth, not a substitute for network egress controls or DNS pinning at the outbound HTTP transport; production deployments should additionally restrict egress to approved provider destinations.
 
 ### Rate Limiting & Abuse Protection
 
