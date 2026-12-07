@@ -3012,7 +3012,7 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
 
   // Token-management APIs require a Bearer header, never a query-string token.
   app.use('/api/tokens', (req: Request, res: Response, next) => {
-    if (!req.headers.authorization || !/^Bearer\s+\S+$/.test(req.headers.authorization)) {
+    if (!req.headers.authorization || !/^Bearer\s+\S+$/i.test(req.headers.authorization)) {
       return res.status(401).json({ error: 'Unauthorized', message: 'Bearer token required' });
     }
     // Discard any identity populated by earlier middleware from a query parameter.
