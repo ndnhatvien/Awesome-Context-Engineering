@@ -549,7 +549,7 @@ export function resetRateLimitController(): void {
  * Embedding 客户端类
  */
 export class EmbeddingClient {
-  private config: EmbeddingConfig;
+  private config: EmbeddingConfig;\n  private readonly fetcher: typeof pinnedFetch;
   private readonly apiKeyPool: string[];
   private readonly rateLimitersByKey: Map<string, RateLimitController>;
   private nextApiKeyIndex = 0;
@@ -1015,7 +1015,7 @@ export class EmbeddingClient {
       encoding_format: 'float',
     };
 
-    const response = await pinnedFetch(this.config.baseUrl, {
+    const response = await this.fetcher(this.config.baseUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

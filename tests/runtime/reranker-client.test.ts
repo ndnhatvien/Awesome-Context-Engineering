@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getRerankerClient, RerankerClient, resetRerankerClient } from '../../src/api/reranker.js';
+import { getRerankerClient, RerankerClient, resetRerankerClient } from '../../src/api/reranker.js';\nimport { pinnedFetch } from '../../src/security/pinnedFetch.js';
 
-const MULTI_KEY_CONFIG = {
+const testTransport: typeof pinnedFetch = (input, init) => globalThis.fetch(input, init);\n\nfunction createTestRerankerClient(config?: ConstructorParameters<typeof RerankerClient>[0]): RerankerClient {\n  return new RerankerClient(config, testTransport);\n}\n\nconst MULTI_KEY_CONFIG = {
   apiKey: 'rk-1',
   apiKeys: ['rk-1', 'rk-2'],
   baseUrl: 'https://example.com/rerank',
@@ -78,7 +78,7 @@ function makeErrorResponse(status: number, message: string): Response {
 }
 
 test('连续请求应轮询使用不同 key', { concurrency: false }, async () => {
-  const client = new RerankerClient(MULTI_KEY_CONFIG);
+  const client = new createTestRerankerClient(MULTI_KEY_CONFIG);
   const originalFetch = globalThis.fetch;
   const usedAuthHeaders: string[] = [];
 
@@ -99,7 +99,7 @@ test('连续请求应轮询使用不同 key', { concurrency: false }, async () =
 });
 
 test('首次失败后重试应切换 key 并成功', { concurrency: false }, async () => {
-  const client = new RerankerClient(MULTI_KEY_CONFIG);
+  const client = new createTestRerankerClient(MULTI_KEY_CONFIG);
   const originalFetch = globalThis.fetch;
   const usedAuthHeaders: string[] = [];
   let callCount = 0;
@@ -127,7 +127,7 @@ test('首次失败后重试应切换 key 并成功', { concurrency: false }, asy
 });
 
 test('单 key 配置应回退为固定 key 并保持可用', { concurrency: false }, async () => {
-  const client = new RerankerClient(SINGLE_KEY_CONFIG);
+  const client = new createTestRerankerClient(SINGLE_KEY_CONFIG);
   const originalFetch = globalThis.fetch;
   const usedAuthHeaders: string[] = [];
 

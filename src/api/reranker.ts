@@ -82,7 +82,7 @@ export interface RerankOptions {
  * Reranker 客户端类
  */
 export class RerankerClient {
-  private config: RerankerConfig;
+  private config: RerankerConfig;\n  private readonly fetcher: typeof pinnedFetch;
   private apiKeys: string[];
   private apiKeyCursor = 0;
 
@@ -140,7 +140,7 @@ export class RerankerClient {
       try {
         const apiKey = this.nextApiKey();
 
-        const response = await pinnedFetch(this.config.baseUrl, {
+        const response = await this.fetcher(this.config.baseUrl, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
