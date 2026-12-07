@@ -97,6 +97,11 @@ Chi tiết từng bước có tại [docs/DEPLOYMENT_VERCEL_SUPABASE.md](docs/DE
    ```env
    SUPABASE_URL=https://your-project.supabase.co
    SUPABASE_SERVICE_ROLE_KEY=eyJh...
+
+   # Required for protected serverless APIs (/api/search, /api/mcp POST, /api/tokens)
+   # Create an Upstash Redis database and configure its REST credentials.
+   UPSTASH_REDIS_REST_URL=https://your-database.upstash.io
+   UPSTASH_REDIS_REST_TOKEN=your-upstash-rest-token
    ```
    *(Các biến `EMBEDDINGS_*` và `RERANK_*` có thể điền trước hoặc cấu hình sau trong Dashboard / BYOK Settings).*
 3. Nhấn **Deploy**.
@@ -324,6 +329,10 @@ File cấu hình: `~/.ace/.env`
 SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=eyJh...
 ```
+
+### Rate Limiting & Abuse Protection
+
+Protected serverless endpoints use a shared Upstash Redis REST counter with an atomic Lua fixed-window operation. Configure `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in the deployment environment. Requests are partitioned by authenticated user and endpoint class; raw bearer credentials are never used as Redis keys. Defaults: Search 30/minute, MCP POST 60/minute, Token API 10/minute. Exceeded requests receive HTTP `429` and `Retry-After`. If Redis is missing or unavailable, protected requests fail closed with HTTP `503`; configure Redis before deploying these endpoints. Public MCP GET discovery and CORS preflight are not charged to authenticated request buckets.
 
 ### Embedding Configuration
 ```env
