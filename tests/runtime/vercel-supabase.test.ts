@@ -282,6 +282,35 @@ test('Vercel API: /api/tokens 支持 OPTIONS, POST 创建, GET 列表与 DELETE 
   await tokensHandler(delReq, delRes);
   assert.equal(delRes.statusCode, 200);
   assert.equal(delRes.json.success, true);
+
+  // Cross-user token creation/listing must be denied.
+  const { req: foreignCreateReq, res: foreignCreateRes } = createMockReqRes({
+    method: 'POST',
+    url: '/api/tokens',
+    headers: authorization,
+    body: { userId: 'another-user', description: 'must not be created' },
+  });
+  await tokensHandler(foreignCreateReq, foreignCreateRes);
+  assert.equal(foreignCreateRes.statusCode, 403);
+
+  const { req: foreignListReq, res: foreignListRes } = createMockReqRes({
+    method: 'GET',
+    url: '/api/tokens?userId=another-user',
+    headers: authorization,
+  });
+  await tokensHandler(foreignListReq, foreignListRes);
+  assert.equal(foreignListRes.statusCode, 403);
+
+  // A user cannot revoke another user's token even if its ID is known.
+  const foreignToken = createToken({ userId: 'another-user' });
+  const { req: foreignDeleteReq, res: foreignDeleteRes } = createMockReqRes({
+    method: 'DELETE',
+    url: `/api/tokens/${foreignToken.id}`,
+    headers: authorization,
+  });
+  await tokensHandler(foreignDeleteReq, foreignDeleteRes);
+  assert.equal(foreignDeleteRes.statusCode, 200);
+  assert.equal(foreignDeleteRes.json.success, false);
 });
 
 // ===========================================
