@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { isSupabaseMode } from '../src/config.js';
+import { applyApiSecurityHeaders } from '../src/security/httpSecurity.js';
 
 let cachedHtml: string | null = null;
 
@@ -20,9 +21,10 @@ function getDashboardHtml(): string | null {
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', '*');
+  if (!applyApiSecurityHeaders(req, res, {
+    methods: 'GET, POST, OPTIONS',
+    headers: 'Content-Type, Authorization, apikey',
+  })) return;
 
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;

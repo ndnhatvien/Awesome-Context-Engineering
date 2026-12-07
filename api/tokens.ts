@@ -4,6 +4,7 @@ import '../src/config.js';
 import { verifyRequestAuth } from '../src/mcp/sseAuth.js';
 import { checkRateLimit } from '../src/security/rateLimit.js';
 import { writeSecurityAuditEvent } from '../src/security/auditLog.js';
+import { applyApiSecurityHeaders } from '../src/security/httpSecurity.js';
 
 interface CreateTokenBody {
   userId?: unknown;
@@ -78,9 +79,10 @@ export default async function handler(
   req: IncomingMessage & { body?: unknown },
   res: ServerResponse,
 ): Promise<void> {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  if (!applyApiSecurityHeaders(req, res, {
+    methods: 'GET, POST, DELETE, OPTIONS',
+    headers: 'Content-Type, Authorization',
+  })) return;
 
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;

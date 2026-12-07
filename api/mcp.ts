@@ -16,6 +16,7 @@ import { logger } from '../src/utils/logger.js';
 import { checkRateLimit } from '../src/security/rateLimit.js';
 import { writeSecurityAuditEvent } from '../src/security/auditLog.js';
 import { parseBoundedJsonBody, RequestBodyError } from '../src/security/requestBody.js';
+import { applyApiSecurityHeaders } from '../src/security/httpSecurity.js';
 
 interface JsonRpcRequest {
   jsonrpc: string;
@@ -104,13 +105,10 @@ export default async function handler(
   req: IncomingMessage & { body?: unknown },
   res: ServerResponse,
 ): Promise<void> {
-  // CORS Headers
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'Content-Type, Authorization, apikey, x-embeddings-api-key, x-embeddings-base-url, x-embeddings-model, x-embeddings-dimensions, x-rerank-api-key, x-rerank-base-url, x-rerank-model, x-supabase-url, x-supabase-key, x-supabase-service-role-key',
-  );
+  if (!applyApiSecurityHeaders(req, res, {
+    methods: 'GET, POST, OPTIONS',
+    headers: 'Content-Type, Authorization, apikey, x-embeddings-api-key, x-embeddings-base-url, x-embeddings-model, x-embeddings-dimensions, x-rerank-api-key, x-rerank-base-url, x-rerank-model, x-supabase-url, x-supabase-key, x-supabase-service-role-key',
+  })) return;
 
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;
