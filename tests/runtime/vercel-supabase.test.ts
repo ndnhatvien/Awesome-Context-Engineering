@@ -293,10 +293,18 @@ test('Request Overrides: 支持从 Headers 动态覆盖 Embedding & Reranker 凭
     'x-rerank-api-key': 'sk-dynamic-rerank-key',
   };
 
-  applyRequestOverrides(customHeaders);
+  const { runWithRequestConfig } = await import('../../src/cloud/requestConfig.js');
+  const { getRuntimeConfigValue } = await import('../../src/cloud/requestConfig.js');
+  const overrides = applyRequestOverrides(customHeaders);
 
-  assert.equal(process.env.EMBEDDINGS_API_KEY, 'sk-dynamic-embedding-key');
-  assert.equal(process.env.EMBEDDINGS_BASE_URL, 'https://custom-embedding.api/v1');
-  assert.equal(process.env.RERANK_API_KEY, 'sk-dynamic-rerank-key');
+  assert.equal(process.env.EMBEDDINGS_API_KEY, undefined);
+  await runWithRequestConfig(overrides, async () => {
+    assert.equal(getRuntimeConfigValue('EMBEDDINGS_API_KEY'), 'sk-dynamic-embedding-key');
+    assert.equal(
+      getRuntimeConfigValue('EMBEDDINGS_BASE_URL'),
+      'https://custom-embedding.api/v1',
+    );
+    assert.equal(getRuntimeConfigValue('RERANK_API_KEY'), 'sk-dynamic-rerank-key');
+  });
 });
 
