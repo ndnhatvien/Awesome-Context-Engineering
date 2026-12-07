@@ -149,6 +149,7 @@ export default async function handler(
       }),
     );
   } catch (err) {
+    writeSecurityAuditEvent({ surface: 'search_api', action: 'request_validation', outcome: 'failure', reason: 'internal_error', actorId: auth.userId });
     const error = err as Error;
     logger.error({ error: error.message }, 'API Search Error');
     res.statusCode = 500;
