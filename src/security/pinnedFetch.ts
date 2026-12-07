@@ -13,6 +13,7 @@ let testTransport: TestTransport | undefined;
 export function setPinnedFetchTransportForTests(transport?: TestTransport): void {
   testTransport = transport;
 }
+
 type ResolvedAddress = { address: string; family: number };
 
 export function createPinnedLookup(address: ResolvedAddress): LookupFunction {
@@ -53,6 +54,7 @@ export async function fetchPinnedHttps(
   headers.forEach((value, name) => {
     nodeHeaders[name] = value;
   });
+
   let body: string | Buffer | undefined;
   if (typeof init.body === 'string') body = init.body;
   else if (init.body instanceof Uint8Array) body = Buffer.from(init.body);
@@ -60,6 +62,7 @@ export async function fetchPinnedHttps(
   else if (init.body !== null && init.body !== undefined) {
     throw new Error('Pinned HTTPS transport supports only string or byte request bodies');
   }
+
   if (init.signal?.aborted) throw new DOMException('The operation was aborted', 'AbortError');
 
   return new Promise<Response>((resolve, reject) => {
@@ -69,60 +72,63 @@ export async function fetchPinnedHttps(
       settled = true;
       reject(error);
     };
+
     const request = httpsRequest(
       {
-      protocol: 'https:',
-      hostname: resolved.hostname,
-      port: resolved.url.port || 443,
-      method: (init.method ?? 'GET').toUpperCase(),
-      path: `${resolved.url.pathname}${resolved.url.search}`,
-      headers: nodeHeaders,
-      servername: resolved.hostname,
-      lookup: createPinnedLookup(address),
-      agent: false,
+        protocol: 'https:',
+        hostname: resolved.hostname,
+        port: resolved.url.port || 443,
+        method: (init.method ?? 'GET').toUpperCase(),
+        path: `${resolved.url.pathname}${resolved.url.search}`,
+        headers: nodeHeaders,
+        servername: resolved.hostname,
+        lookup: createPinnedLookup(address),
+        agent: false,
       },
       (incoming) => {
-      const status = incoming.statusCode ?? 502;
-      if (status >= 300 && status < 400) {
-        incoming.resume();
-        fail(new Error('Outbound redirects are not allowed'));
-        return;
-      }
-      const chunks: Buffer[] = [];
-      let size = 0;
-      incoming.on('data', (chunk: Buffer | string) => {
-        if (settled) return;
-        const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-        size += buffer.length;
-        if (size > MAX_RESPONSE_BYTES) {
-          request.destroy();
-          fail(new Error('Outbound response exceeds the 32 MiB limit'));
+        const status = incoming.statusCode ?? 502;
+        if (status >= 300 && status < 400) {
+          incoming.resume();
+          fail(new Error('Outbound redirects are not allowed'));
           return;
         }
-        chunks.push(buffer);
-      });
-      incoming.on('error', fail);
-      incoming.on('end', () => {
-        if (settled) return;
-        settled = true;
-        const responseHeaders = new Headers();
-        for (const [name, value] of Object.entries(incoming.headers)) {
-          if (value !== undefined) {
-            responseHeaders.set(name, Array.isArray(value) ? value.join(', ') : value);
+
+        const chunks: Buffer[] = [];
+        let size = 0;
+        incoming.on('data', (chunk: Buffer | string) => {
+          if (settled) return;
+          const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          size += buffer.length;
+          if (size > MAX_RESPONSE_BYTES) {
+            request.destroy();
+            fail(new Error('Outbound response exceeds the 32 MiB limit'));
+            return;
           }
-        }
-        const responseBody =
-          status === 204 || status === 205 || status === 304 ? null : Buffer.concat(chunks);
-        resolve(
-          new Response(responseBody, {
-            status,
-            statusText: incoming.statusMessage,
-            headers: responseHeaders,
-          }),
-        );
-      });
+          chunks.push(buffer);
+        });
+        incoming.on('error', fail);
+        incoming.on('end', () => {
+          if (settled) return;
+          settled = true;
+          const responseHeaders = new Headers();
+          for (const [name, value] of Object.entries(incoming.headers)) {
+            if (value !== undefined) {
+              responseHeaders.set(name, Array.isArray(value) ? value.join(', ') : value);
+            }
+          }
+          const responseBody =
+            status === 204 || status === 205 || status === 304 ? null : Buffer.concat(chunks);
+          resolve(
+            new Response(responseBody, {
+              status,
+              statusText: incoming.statusMessage,
+              headers: responseHeaders,
+            }),
+          );
+        });
       },
     );
+
     const onAbort = () =>
       request.destroy(new DOMException('The operation was aborted', 'AbortError'));
     init.signal?.addEventListener('abort', onAbort, { once: true });

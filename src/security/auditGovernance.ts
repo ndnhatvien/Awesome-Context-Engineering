@@ -65,17 +65,15 @@ async function rpc<T>(name: string, body: Record<string, unknown>): Promise<T> {
       signal: controller.signal,
     });
     if (!response.ok) throw new Error(`Audit governance RPC failed (HTTP ${response.status})`);
-    return await response.json() as T;
+    return (await response.json()) as T;
   } finally {
     clearTimeout(timer);
   }
 }
 
-export async function exportSecurityAuditEvents(options: {
-  afterSequenceId?: number;
-  throughSequenceId?: number;
-  limit?: number;
-} = {}): Promise<SecurityAuditExportPage> {
+export async function exportSecurityAuditEvents(
+  options: { afterSequenceId?: number; throughSequenceId?: number; limit?: number } = {},
+): Promise<SecurityAuditExportPage> {
   const after = options.afterSequenceId ?? 0;
   const limit = options.limit ?? 200;
   if (
@@ -94,18 +92,19 @@ export async function exportSecurityAuditEvents(options: {
     p_through_sequence_id: options.throughSequenceId ?? null,
     p_limit: limit,
   });
-  if (!page || !Array.isArray(page.events) ||
-      typeof page.nextAfterSequenceId !== 'number' ||
-      typeof page.hasMore !== 'boolean' ||
-      typeof page.chainHeadHash !== 'string') {
+  if (
+    !page ||
+    !Array.isArray(page.events) ||
+    typeof page.nextAfterSequenceId !== 'number' ||
+    typeof page.hasMore !== 'boolean' ||
+    typeof page.chainHeadHash !== 'string'
+  ) {
     throw new Error('Audit export returned an invalid page');
   }
   return page;
 }
 
-function checkpointSigningPayload(
-  checkpoint: Omit<SecurityAuditCheckpoint, 'signature'>,
-): string {
+function checkpointSigningPayload(checkpoint: Omit<SecurityAuditCheckpoint, 'signature'>): string {
   return JSON.stringify({
     checkpointId: checkpoint.checkpointId,
     generatedAt: checkpoint.generatedAt,
@@ -150,9 +149,7 @@ export function verifySecurityAuditCheckpoint(
 ): boolean {
   if (!secret || secret.length < 32 || !/^[a-f0-9]{64}$/.test(checkpoint.signature)) return false;
   const { signature, ...unsigned } = checkpoint;
-  const expected = createHmac('sha256', secret)
-    .update(checkpointSigningPayload(unsigned))
-    .digest();
+  const expected = createHmac('sha256', secret).update(checkpointSigningPayload(unsigned)).digest();
   const supplied = Buffer.from(signature, 'hex');
   return supplied.length === expected.length && timingSafeEqual(supplied, expected);
 }
@@ -160,7 +157,9 @@ export function verifySecurityAuditCheckpoint(
 export async function createAndPersistSecurityAuditCheckpoint(): Promise<SecurityAuditCheckpoint> {
   const verification = await verifyPersistedSecurityAuditChain();
   if (!verification.valid) {
-    throw new Error(`Cannot checkpoint an invalid audit chain: ${verification.reason ?? 'unknown'}`);
+    throw new Error(
+      `Cannot checkpoint an invalid audit chain: ${verification.reason ?? 'unknown'}`,
+    );
   }
   const page = await exportSecurityAuditEvents({ limit: 1 });
   const finalVerification = await verifyPersistedSecurityAuditChain();
@@ -177,8 +176,10 @@ export async function createAndPersistSecurityAuditCheckpoint(): Promise<Securit
 
 /** Monitoring adapter: caller owns alert delivery and its retry/dead-letter policy. */
 export async function monitorSecurityAuditIntegrity(
-  onAlert: (alert: { type: 'chain_invalid' | 'verification_unavailable'; reason: string }) =>
-    void | Promise<void>,
+  onAlert: (alert: {
+    type: 'chain_invalid' | 'verification_unavailable';
+    reason: string;
+  }) => void | Promise<void>,
 ): Promise<{ valid: boolean; checked?: number }> {
   try {
     const result = await verifyPersistedSecurityAuditChain();

@@ -14,9 +14,11 @@ function configuredOrigins(): Set<string> {
         if (!origin || origin === '*') return false;
         try {
           const parsed = new URL(origin);
-          return parsed.origin === origin &&
+          return (
+            parsed.origin === origin &&
             (parsed.protocol === 'https:' ||
-              (parsed.protocol === 'http:' && parsed.hostname === 'localhost'));
+              (parsed.protocol === 'http:' && parsed.hostname === 'localhost'))
+          );
         } catch {
           return false;
         }
