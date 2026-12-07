@@ -1,5 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { verifyPersistedSecurityAuditChain } from './auditPersistence.js';
+import { fetchPinnedHttps } from './pinnedFetch.js';
 
 const REQUEST_TIMEOUT_MS = 4_000;
 const MAX_EXPORT_PAGE_SIZE = 500;
@@ -52,7 +53,7 @@ async function rpc<T>(name: string, body: Record<string, unknown>): Promise<T> {
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   timer.unref?.();
   try {
-    const response = await fetch(`${config.url}/rest/v1/rpc/${name}`, {
+    const response = await fetchPinnedHttps(`${config.url}/rest/v1/rpc/${name}`, {
       method: 'POST',
       headers: {
         apikey: config.key,

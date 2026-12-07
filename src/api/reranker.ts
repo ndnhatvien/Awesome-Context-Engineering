@@ -6,6 +6,7 @@
 
 import { getRerankerConfig, type RerankerConfig } from '../config.js';
 import { logger } from '../utils/logger.js';
+import { fetchPinnedHttps } from '../security/pinnedFetch.js';
 
 /** Rerank 请求体 */
 interface RerankRequest {
@@ -139,7 +140,7 @@ export class RerankerClient {
       try {
         const apiKey = this.nextApiKey();
 
-        const response = await fetch(this.config.baseUrl, {
+        const response = await fetchPinnedHttps(this.config.baseUrl, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

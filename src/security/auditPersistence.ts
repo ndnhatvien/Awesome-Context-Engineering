@@ -1,4 +1,5 @@
 import type { SecurityAuditEvent } from './auditLog.js';
+import { fetchPinnedHttps } from './pinnedFetch.js';
 
 const REQUEST_TIMEOUT_MS = 4_000;
 const MAX_ATTEMPTS = 3;
@@ -55,7 +56,7 @@ export async function persistSecurityAuditEvent(event: SecurityAuditEvent): Prom
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     timer.unref?.();
     try {
-      const response = await fetch(
+      const response = await fetchPinnedHttps(
         `${config.url}/rest/v1/rpc/append_security_audit_event`,
         {
           method: 'POST',
@@ -126,7 +127,7 @@ export async function verifyPersistedSecurityAuditChain(): Promise<{
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   timer.unref?.();
   try {
-    const response = await fetch(
+    const response = await fetchPinnedHttps(
       `${config.url}/rest/v1/rpc/verify_security_audit_chain`,
       {
         method: 'POST',
