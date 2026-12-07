@@ -4,7 +4,7 @@ import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { EmbeddingClient } from '../../src/api/embedding.js';
-import { pinnedFetch } from '../../src/security/pinnedFetch.js';
+import type { pinnedFetch } from '../../src/security/pinnedFetch.js';
 import { EmbeddingCache } from '../../src/api/embeddingCache.js';
 
 const testTransport: typeof pinnedFetch = (input, init) => globalThis.fetch(input, init);

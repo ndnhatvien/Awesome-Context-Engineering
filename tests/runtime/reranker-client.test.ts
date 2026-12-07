@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { getRerankerClient, RerankerClient, resetRerankerClient } from '../../src/api/reranker.js';
-import { pinnedFetch } from '../../src/security/pinnedFetch.js';
+import type { pinnedFetch } from '../../src/security/pinnedFetch.js';
 
 const testTransport: typeof pinnedFetch = (input, init) => globalThis.fetch(input, init);
 

@@ -134,6 +134,10 @@ export async function pinnedFetch(
             }),
           );
         });
+        response.on('aborted', () => {
+          agent.destroy();
+          reject(new Error('Outbound response was aborted'));
+        });
         response.on('error', (error) => {
           agent.destroy();
           reject(error);
