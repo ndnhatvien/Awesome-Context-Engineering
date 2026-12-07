@@ -530,6 +530,8 @@ Vercel responses receive `nosniff`, clickjacking protection, a restrictive refer
 
 ### Phase 3 — Security Verification & Continuous Assurance
 
+For the local checkout commands, verification sequence, current PR dependency, and merge order, see [Local Development Handoff](docs/LOCAL_HANDOFF_PHASE2_PHASE3.md).
+
 Phase 3 adds a documented STRIDE threat model, trust-boundary and asset inventory, repeatable adversarial verification plan, and incident response/recovery runbook. Run the focused security suite with `pnpm run test:security`; release candidates must also pass the full `pnpm test`, lint, type check, and build.
 
 - [Threat Model](docs/THREAT_MODEL.md)
