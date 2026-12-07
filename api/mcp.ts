@@ -212,7 +212,9 @@ export default async function handler(
     }
 
     if (rpc.jsonrpc !== '2.0' || typeof rpc.method !== 'string' ||
-        (rpc.id !== undefined && typeof rpc.id !== 'string' && typeof rpc.id !== 'number')) {
+        (rpc.id !== undefined && typeof rpc.id !== 'string' && typeof rpc.id !== 'number') ||
+        (rpc.params !== undefined &&
+         (!rpc.params || typeof rpc.params !== 'object' || Array.isArray(rpc.params)))) {
       res.statusCode = 400;
       res.setHeader('Content-Type', 'application/json');
       res.setHeader('Cache-Control', 'no-store');

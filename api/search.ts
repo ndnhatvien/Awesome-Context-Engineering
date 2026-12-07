@@ -89,6 +89,72 @@ export default async function handler(
       return;
     }
 
+    const queryFields = ['information_request', 'query', 'q', 'message'] as const;
+    for (const field of queryFields) {
+      if (payload[field] !== undefined && typeof payload[field] !== 'string') {
+        res.statusCode = 400;
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(JSON.stringify({ error: 'INVALID_QUERY' }));
+        return;
+      }
+    }
+    const query = queryFields
+      .map((field) => payload[field] as string | undefined)
+      .find((value) => Boolean(value?.trim())) ?? '';
+    if (!query || query.length > 16_000) {
+      res.statusCode = 400;
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify({ error: query ? 'QUERY_TOO_LONG' : 'MISSING_QUERY' }));
+      return;
+    }
+
+    const repoFields = ['repo_path', 'project_id', 'workspace_root', 'workspacePath'] as const;
+    for (const field of repoFields) {
+      if (payload[field] !== undefined &&
+          (typeof payload[field] !== 'string' || payload[field].length > 4096)) {
+        res.statusCode = 400;
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(JSON.stringify({ error: 'INVALID_REPOSITORY_REFERENCE' }));
+        return;
+      }
+    }
+    const repoPath = repoFields
+      .map((field) => payload[field] as string | undefined)
+      .find((value) => Boolean(value?.trim())) ?? process.cwd();
+
+    if (payload.technical_terms !== undefined &&
+        (!Array.isArray(payload.technical_terms) ||
+         payload.technical_terms.length > 100 ||
+         payload.technical_terms.some((term) =>
+           typeof term !== 'string' || term.length > 256))) {
+      res.statusCode = 400;
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify({ error: 'INVALID_TECHNICAL_TERMS' }));
+      return;
+    }
+    const technicalTerms = payload.technical_terms as string[] | undefined;
+
+    if (payload.response_mode !== undefined &&
+        !['overview', 'raw', 'skeleton'].includes(payload.response_mode as string)) {
+      res.statusCode = 400;
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify({ error: 'INVALID_RESPONSE_MODE' }));
+      return;
+    }
+    if (payload.cost_aware_ranking !== undefined &&
+        typeof payload.cost_aware_ranking !== 'boolean') {
+      res.statusCode = 400;
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify({ error: 'INVALID_COST_AWARE_RANKING' }));
+      return;
+    }
+
     let requestOverrides;
     try {
       requestOverrides = await applyRequestOverrides(req.headers, payload);
@@ -96,32 +162,10 @@ export default async function handler(
       await writeSecurityAuditEvent({ surface: 'search_api', action: 'request_validation', outcome: 'denied', reason: 'invalid_provider_url', actorId: auth.userId });
       res.statusCode = 400;
       res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
       res.end(JSON.stringify({ error: 'INVALID_PROVIDER_CONFIGURATION' }));
       return;
     }
-
-    const query =
-      (payload.information_request as string) ||
-      (payload.query as string) ||
-      (payload.q as string) ||
-      (typeof payload.message === 'string' ? payload.message : '');
-
-    if (!query) {
-      res.statusCode = 400;
-      res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({ error: 'Missing information_request or query parameter' }));
-      return;
-    }
-
-    const repoPath =
-      (payload.repo_path as string) ||
-      (payload.project_id as string) ||
-      (payload.workspace_root as string) ||
-      (payload.workspacePath as string) ||
-      process.cwd();
-    const technicalTerms = Array.isArray(payload.technical_terms)
-      ? (payload.technical_terms as string[])
-      : undefined;
 
     const url = (req.url || '').split('?')[0];
     const isRawMode = url.includes('/codebase-retrieval-raw') || payload.response_mode === 'raw';
