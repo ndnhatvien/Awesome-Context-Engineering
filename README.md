@@ -23,6 +23,8 @@
 
 ## 🚀 Bắt đầu nhanh
 
+> ⚡ **Cấu hình sẵn trong vài phút cho từng IDE/Agent**: Xem ngay [**`docs/QUICKSTART_CLIENTS.md`**](docs/QUICKSTART_CLIENTS.md) để lấy cấu hình **Local (`stdio`)** và **Cloud (`HTTP + Bearer + BYOK`)** đã kiểm thử cho **Claude Code**, **OpenAI Codex**, **Cursor** và **Windsurf**, hoặc chạy trực tiếp `ace mcp-config <client> --write`.
+
 ### 1. Clone & Cài đặt
 ```bash
 git clone https://github.com/ndnhatvien/Awesome-Context-Engineering.git
@@ -109,13 +111,16 @@ ACE_ALLOWED_PROVIDER_HOSTS=embeddings.example.com,reranker.example.com
    *(Các biến `EMBEDDINGS_*` và `RERANK_*` có thể điền trước hoặc cấu hình sau trong Dashboard / BYOK Settings).*
 3. Nhấn **Deploy**.
 
-#### 3. Kết nối với Cursor / Claude Desktop
-Sau khi deploy xong, mở URL Vercel trên trình duyệt, chuyển sang tab **MCP Client Setup** và copy cấu hình:
+#### 3. Kết nối với Claude Code / Codex / Cursor / Windsurf
+Tạo một API token xác thực (`ace token create <userId>`) hoặc lấy token từ Dashboard, sau đó kết nối kèm header `Authorization: Bearer` (xem đủ mẫu từng client tại [`docs/QUICKSTART_CLIENTS.md`](docs/QUICKSTART_CLIENTS.md)):
 ```json
 {
   "mcpServers": {
     "ace-cloud": {
-      "url": "https://your-ace-app.vercel.app/api/mcp"
+      "url": "https://your-ace-app.vercel.app/api/mcp",
+      "headers": {
+        "Authorization": "Bearer ace_your_api_token_here"
+      }
     }
   }
 }
@@ -195,6 +200,7 @@ Lưu trữ và đồng bộ hóa tri thức giữa các phiên làm việc của
 | `ace model` | Quản lý built-in CPU ONNX models (`list`, `install`, `use`, `remove`) |
 | `ace mcp` | Khởi động MCP Server (stdio mode) cho IDE clients |
 | `ace mcp-http` | Khởi động MCP HTTP Server (default port 3000) |
+| `ace mcp-config [client]` | Sinh hoặc merge cấu hình MCP cho `claude-code`, `codex`, `cursor`, `windsurf` (`--mode local\|cloud --write`) |
 | `ace doctor [path]` | Kiểm tra tính nhất quán index, dùng `--repair` để tự động sửa |
 | `ace feedback [path]` | Phân tích implicit feedback (`--days 7 --top 10`) |
 | `ace tune <dataset>` | Offline auto-tuning (`--target mrr --k 1,3,5`) |
@@ -203,16 +209,18 @@ Lưu trữ và đồng bộ hóa tri thức giữa các phiên làm việc của
 
 ## 🔌 Tích hợp Model Context Protocol (MCP)
 
+> 📖 **Hướng dẫn chi tiết theo từng Client (Local vs Cloud)**: Xem [`docs/QUICKSTART_CLIENTS.md`](docs/QUICKSTART_CLIENTS.md) cho **Claude Code**, **OpenAI Codex** (`config.toml`), **Cursor** (`.cursor/mcp.json`) và **Windsurf** (`mcp_config.json` với `serverUrl`), hoặc chạy `ace mcp-config all`.
+
 ### Cấu hình cho Claude Desktop
 
 **Windows**: `%APPDATA%\Claude\claude_desktop_config.json`  
 **macOS**: `~/Library/Application Support/Claude/claude_desktop_config.json`
 
-Thêm cấu hình sau:
+Thêm cấu hình sau (trên Windows dùng `"command": "cmd", "args": ["/c", "ace", "mcp"]`):
 ```json
 {
   "mcpServers": {
-    "awesome-context-engineering": {
+    "ace": {
       "command": "ace",
       "args": ["mcp"]
     }
@@ -220,31 +228,28 @@ Thêm cấu hình sau:
 }
 ```
 
-### MCP Tools có sẵn
+### MCP Tools có sẵn (Unified Slim Registry — 6 tools, ~819 tokens)
 
-1. **`codebase-retrieval`**: Semantic retrieval qua codebase
-   - Hybrid search (Vector + Lexical BM25) với RRF Fusion
-   - Smart context expansion (E1/E2/E3) & Value-per-token density ranking
-   - 3 Chế độ phản hồi: `overview` (tóm tắt gói gọn), `skeleton` (AST folding nén -89% token), `raw` (code thô)
+1. **`codebase-retrieval`**: Hybrid semantic + lexical retrieval với context packing
+   - Kết hợp Vector + FTS5 BM25 + PathRecall qua RRF Fusion & Value-per-token ranking
+   - 3 chế độ phản hồi: `overview` (mặc định), `skeleton` (AST folding tiết kiệm ~90% token), `raw`
+   - Trả đồng thời văn bản và `structuredContent` gọn nhẹ (file, dải dòng, `chunkId`, `tokenMetrics`)
 
-2. **`expand-chunk`**: Mở rộng code chi tiết theo nhu cầu
-   - Lấy toàn bộ đoạn mã nguyên bản theo khoảng dòng (`file_path`, `start_line`, `end_line`)
-   - Tự động kiểm tra an toàn đường dẫn và ngăn chặn path traversal
+2. **`expand-chunk`**: Mở rộng mã nguồn chi tiết theo nhu cầu
+   - Giải mã trực tiếp `chunk_id` dạng `src/file.ts#L10-25` hoặc theo `file_path`, `start_line`, `end_line`
+   - Tự động scrub secret và chống path traversal
 
-3. **`agent-memory`**: Bộ nhớ dài hạn cho AI Agent (Mnemosyne Architecture)
-   - Lưu trữ và truy vấn tri thức bền vững: `record`, `query`, `working-context`
-   - Phân loại theo 4 danh mục: `failure`, `constraint`, `strategy`, `decision`
+3. **`codebase-impact`**: Phân tích đồ thị ảnh hưởng thay đổi (TS/JS)
+   - Dự đoán danh sách file và bài test trực tiếp / gián tiếp bị ảnh hưởng khi sửa file hoặc symbol (`mode`: `affected` | `impact`)
 
-4. **`generate-commit-message`**: Tự động tạo Commit Message
-   - Đọc git diff của working tree hoặc staged changes
-   - Sinh thông điệp chuẩn Conventional Commits (feat, fix, refactor, v.v.)
+4. **`agent-memory`**: Bộ nhớ 4 tầng cho AI Agent
+   - Hành động: `record_failure`, `record_strategy`, `record_constraint`, `record_decision`, `query`, `compile_context`, `setup_hooks`
 
-5. **`codebase-impact`**: Phân tích đồ thị ảnh hưởng
-   - Khảo sát các module/function bị ảnh hưởng (upstream & downstream)
-   - Tính toán Change Impact Score dựa trên coupling và fan-out
+5. **`detect-tasks`**: Phát hiện tác vụ chạy được trong dự án
+   - Tự động quét scripts/targets từ `package.json`, `Makefile`, `Justfile`, `deno.json`, `Cargo.toml`
 
-6. **`detect-tasks`**: Tự động bóc tách tác vụ
-   - Phân tích nhiệm vụ phức tạp thành danh sách subtasks có thứ tự phụ thuộc rõ ràng
+6. **`generate-commit-message`**: Sinh thông điệp Git commit từ staged changes
+   - Hỗ trợ các định dạng `conventional` (mặc định), `simple`, `detailed`
 
 ### MCP HTTP Server & Agent Routes **[NEW]**
 

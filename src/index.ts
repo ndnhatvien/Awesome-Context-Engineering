@@ -961,5 +961,108 @@ cli
     },
   );
 
+cli
+  .command(
+    'mcp-config [client]',
+    '生成或写入客户端 MCP 配置 (claude-code | codex | cursor | windsurf | claude-desktop | all)',
+  )
+  .option('--mode <mode>', '部署模式: local | cloud', { default: 'local' })
+  .option('--url <url>', 'Cloud/HTTP MCP 端点 URL')
+  .option('--token <token>', 'Cloud/HTTP Bearer Token')
+  .option('--byok', '在 Cloud 配置中附带 BYOK Embedding/Reranker 请求头模板')
+  .option('--platform <platform>', '目标系统: win32 | posix')
+  .option('--write [targetPath]', '无损合并写入客户端配置文件')
+  .action(
+    async (
+      client = 'all',
+      options: {
+        mode?: string;
+        url?: string;
+        token?: string;
+        byok?: boolean;
+        platform?: string;
+        write?: boolean | string;
+      } = {},
+    ) => {
+      try {
+        const {
+          PRIMARY_MCP_CLIENTS,
+          SUPPORTED_MCP_CLIENTS,
+          generateClientMcpConfig,
+          isSupportedMcpClient,
+          mergeClientMcpConfigFile,
+        } = await import('./cli/clientConfig.js');
+
+        const mode = options.mode === 'cloud' ? 'cloud' : options.mode === 'local' ? 'local' : null;
+        if (!mode) {
+          console.error(`❌ 无效的 --mode: ${options.mode}（可选: local, cloud）`);
+          process.exit(1);
+        }
+
+        const platform =
+          options.platform === undefined
+            ? undefined
+            : options.platform === 'win32' || options.platform === 'posix'
+              ? options.platform
+              : null;
+        if (platform === null) {
+          console.error(`❌ 无效的 --platform: ${options.platform}（可选: win32, posix）`);
+          process.exit(1);
+        }
+
+        const targets =
+          client === 'all'
+            ? [...PRIMARY_MCP_CLIENTS]
+            : isSupportedMcpClient(client)
+              ? [client]
+              : null;
+
+        if (!targets) {
+          console.error(
+            `❌ 未知客户端: ${client}（可选: ${SUPPORTED_MCP_CLIENTS.join(', ')}, all）`,
+          );
+          process.exit(1);
+        }
+
+        if (options.write && targets.length > 1) {
+          console.error('❌ 使用 --write 时请指定单个客户端（如: ace mcp-config cursor --write）');
+          process.exit(1);
+        }
+
+        for (const targetClient of targets) {
+          const generated = generateClientMcpConfig({
+            client: targetClient,
+            mode,
+            platform,
+            serverUrl: options.url,
+            bearerToken: options.token,
+            includeByok: options.byok,
+          });
+
+          if (options.write) {
+            const customPath =
+              typeof options.write === 'string' ? options.write : generated.defaultConfigPath;
+            const merged = mergeClientMcpConfigFile(customPath, generated);
+            console.log(
+              `✅ 已无损合并 ${generated.displayName} (${mode}) 配置至: ${merged.targetPath}`,
+            );
+          } else {
+            console.log(
+              `━━━━ ${generated.displayName} [${generated.mode.toUpperCase()}] (${generated.defaultConfigPath}) ━━━━`,
+            );
+            if (generated.cliCommand) {
+              console.log(`# CLI 快捷命令:\n#   ${generated.cliCommand}\n`);
+            }
+            process.stdout.write(`${generated.content}\n`);
+          }
+        }
+      } catch (err) {
+        const error = err as { message?: string; stack?: string };
+        logger.error({ err, stack: error.stack }, `生成客户端 MCP 配置失败: ${error.message}`);
+        process.exit(1);
+      }
+    },
+  );
+
 cli.help();
 cli.parse();
