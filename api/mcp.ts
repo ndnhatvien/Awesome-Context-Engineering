@@ -14,6 +14,7 @@ import { applyRequestOverrides } from '../src/cloud/overrides.js';
 import { runWithRequestConfig } from '../src/cloud/requestConfig.js';
 import { logger } from '../src/utils/logger.js';
 import { checkRateLimit } from '../src/security/rateLimit.js';
+import { writeSecurityAuditEvent } from '../src/security/auditLog.js';
 
 interface JsonRpcRequest {
   jsonrpc: string;
@@ -136,7 +137,9 @@ export default async function handler(
   }
 
   // GET discovery metadata is public; all JSON-RPC operations require identity.
-  if (req.method === 'POST' && !verifyHeaderAuth(req as unknown as Request)) {
+  const auth = req.method === 'POST' ? verifyHeaderAuth(req as unknown as Request) : null;
+  if (req.method === 'POST' && !auth) {
+    writeSecurityAuditEvent({ surface: 'mcp_api', action: 'authentication', outcome: 'denied', reason: 'missing_or_invalid_credential' });
     res.statusCode = 401;
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Cache-Control', 'no-store');
@@ -149,9 +152,15 @@ export default async function handler(
   }
 
   if (req.method === 'POST') {
-    const auth = verifyHeaderAuth(req as unknown as Request);
     const rate = await checkRateLimit(auth!.userId, 'mcp');
     if (!rate.allowed) {
+      writeSecurityAuditEvent({
+        surface: 'mcp_api',
+        action: 'rate_limit',
+        outcome: rate.unavailable ? 'unavailable' : 'throttled',
+        reason: rate.unavailable ? 'rate_limiter_unavailable' : 'rate_limit_exceeded',
+        actorId: auth!.userId,
+      });
       res.statusCode = rate.unavailable ? 503 : 429;
       res.setHeader('Content-Type', 'application/json');
       res.setHeader('Cache-Control', 'no-store');
@@ -232,7 +241,16 @@ export default async function handler(
         const toolArgs = params?.arguments ?? {};
 
         // Provider credentials are isolated to this invocation.
-        const requestOverrides = await applyRequestOverrides(req.headers, toolArgs);
+        let requestOverrides;
+        try {
+          requestOverrides = await applyRequestOverrides(req.headers, toolArgs);
+        } catch {
+          writeSecurityAuditEvent({ surface: 'mcp_api', action: 'request_validation', outcome: 'denied', reason: 'invalid_provider_url', actorId: auth!.userId });
+          res.statusCode = 400;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ error: 'INVALID_PROVIDER_CONFIGURATION' }));
+          return;
+        }
         const supportedTools = [
           'codebase-retrieval',
           'expand-chunk',
