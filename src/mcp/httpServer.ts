@@ -3029,13 +3029,18 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
     if (userId !== undefined && userId !== auth.userId) {
       return res.status(403).json({ error: 'Forbidden' });
     }
-    if (description !== undefined &&
-      (typeof description !== 'string' || description.trim().length > 200)) {
+    if (
+      description !== undefined &&
+      (typeof description !== 'string' || description.trim().length > 200)
+    ) {
       return res.status(400).json({ error: 'Invalid description' });
     }
-    if (expiresInDays !== undefined &&
+    if (
+      expiresInDays !== undefined &&
       (!Number.isInteger(Number(expiresInDays)) ||
-        Number(expiresInDays) < 1 || Number(expiresInDays) > 365)) {
+        Number(expiresInDays) < 1 ||
+        Number(expiresInDays) > 365)
+    ) {
       return res.status(400).json({ error: 'expiresInDays must be an integer from 1 to 365' });
     }
 
@@ -3053,9 +3058,8 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
         tokenId: result.id,
         userId: auth.userId,
         createdAt,
-        expiresAt: expiresInDays === undefined
-          ? null
-          : createdAt + Number(expiresInDays) * 86400000,
+        expiresAt:
+          expiresInDays === undefined ? null : createdAt + Number(expiresInDays) * 86400000,
       });
     } catch (err) {
       logger.error({ error: (err as Error).message }, 'Failed to create API token');
