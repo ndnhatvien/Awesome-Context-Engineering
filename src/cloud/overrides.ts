@@ -53,10 +53,12 @@ export function applyRequestOverrides(
 
   const overrides: Record<string, string> = {};
   const values: Array<[string, string | undefined]> = [
+    ['EMBEDDINGS_API_KEYS', readString('x-embeddings-api-key', 'embeddings_api_key', 'embeddings_api_keys')],
     ['EMBEDDINGS_API_KEY', readString('x-embeddings-api-key', 'embeddings_api_key', 'embeddings_api_keys')],
     ['EMBEDDINGS_BASE_URL', readUrl('x-embeddings-base-url', 'embeddings_base_url')],
     ['EMBEDDINGS_MODEL', readString('x-embeddings-model', 'embeddings_model')],
     ['EMBEDDINGS_DIMENSIONS', readString('x-embeddings-dimensions', 'embeddings_dimensions')],
+    ['RERANK_API_KEYS', readString('x-rerank-api-key', 'rerank_api_key', 'rerank_api_keys')],
     ['RERANK_API_KEY', readString('x-rerank-api-key', 'rerank_api_key', 'rerank_api_keys')],
     ['RERANK_BASE_URL', readUrl('x-rerank-base-url', 'rerank_base_url')],
     ['RERANK_MODEL', readString('x-rerank-model', 'rerank_model')],
