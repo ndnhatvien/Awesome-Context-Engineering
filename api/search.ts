@@ -119,6 +119,6 @@ export default async function handler(
     logger.error({ error: error.message }, 'API Search Error');
     res.statusCode = 500;
     res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ error: error.message }));
+    res.end(JSON.stringify({ error: 'INTERNAL_SERVER_ERROR' }));
   }
 }
