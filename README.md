@@ -527,3 +527,10 @@ This is application-level DNS pinning for the listed outbound clients. Network e
 ### Phase 2 — API response headers and CORS
 
 Vercel responses receive `nosniff`, clickjacking protection, a restrictive referrer policy, a permissions policy, HSTS, and a minimal CSP (`frame-ancestors 'none'; object-src 'none'; base-uri 'self'`). API handlers also set `Cache-Control: no-store`. Cross-origin browser access is disabled by default; configure `ACE_CORS_ALLOWED_ORIGINS` as a comma-separated list of exact HTTPS origins (HTTP localhost is accepted for development). Wildcards and credentialed CORS are not supported. Direct non-browser API clients are unaffected by CORS.
+
+
+### Phase 2 — Production Security Operations
+
+Configure ACE_CORS_ALLOWED_ORIGINS as exact HTTPS origins (comma-separated); cross-origin browser access is disabled when unset. Configure ACE_ALLOWED_PROVIDER_HOSTS only for trusted custom provider or remote-agent hosts. Exact host entries do not permit subdomains; use an explicit wildcard entry only when the entire subdomain namespace is trusted. Upstash REST hosts under *.upstash.io and *.upstash.com are built in.
+
+See docs/SECURITY_OPERATIONS.md for token/provider/audit-key rotation, deployment prerequisites, backup/restore checks, and incident response. Automated dependency review, dependency audit, CodeQL, and Dependabot configuration are included; review scanner findings and update dependencies before release.
