@@ -36,20 +36,17 @@ export async function persistSecurityAuditEvent(event: SecurityAuditEvent): Prom
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   timer.unref?.();
   try {
-    const response = await fetch(
-      `${config.url}/rest/v1/rpc/append_security_audit_event`,
-      {
-        method: 'POST',
-        headers: {
-          apikey: config.key,
-          Authorization: `Bearer ${config.key}`,
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({ p_event: event }),
-        signal: controller.signal,
+    const response = await fetch(`${config.url}/rest/v1/rpc/append_security_audit_event`, {
+      method: 'POST',
+      headers: {
+        apikey: config.key,
+        Authorization: `Bearer ${config.key}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
       },
-    );
+      body: JSON.stringify({ p_event: event }),
+      signal: controller.signal,
+    });
     if (!response.ok) {
       // Do not include the response body: database errors may contain internals.
       throw new Error(`Security audit persistence failed (HTTP ${response.status})`);
@@ -72,20 +69,17 @@ export async function verifyPersistedSecurityAuditChain(): Promise<{
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   timer.unref?.();
   try {
-    const response = await fetch(
-      `${config.url}/rest/v1/rpc/verify_security_audit_chain`,
-      {
-        method: 'POST',
-        headers: {
-          apikey: config.key,
-          Authorization: `Bearer ${config.key}`,
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: '{}',
-        signal: controller.signal,
+    const response = await fetch(`${config.url}/rest/v1/rpc/verify_security_audit_chain`, {
+      method: 'POST',
+      headers: {
+        apikey: config.key,
+        Authorization: `Bearer ${config.key}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
       },
-    );
+      body: '{}',
+      signal: controller.signal,
+    });
     if (!response.ok) {
       throw new Error(`Security audit verification failed (HTTP ${response.status})`);
     }
