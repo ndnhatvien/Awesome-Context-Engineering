@@ -1,11 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
-  "build": {
-    "env": {
-      "ONNXRUNTIME_NODE_INSTALL": "skip"
-    }
-  },
+  "installCommand": "ONNXRUNTIME_NODE_INSTALL=skip pnpm install --frozen-lockfile",
   "git": {
     "deploymentEnabled": {
       "dependabot/**": false
@@ -15,22 +11,22 @@
     "api/mcp.ts": {
       "memory": 1024,
       "maxDuration": 60,
-      "excludeFiles": "{node_modules/.pnpm/onnxruntime-*,node_modules/.pnpm/@huggingface*,node_modules/.pnpm/@lancedb*,node_modules/.pnpm/@img*,node_modules/.pnpm/sharp*,node_modules/onnxruntime-*,node_modules/@huggingface/**,node_modules/@lancedb/**,node_modules/@img/**,node_modules/sharp/**,tests/**,benchmarks/**,docs/**}"
+      "excludeFiles": "{node_modules/**/{onnxruntime-*,@huggingface,@lancedb,@img,sharp}/**,tests/**,benchmarks/**,docs/**}"
     },
     "api/search.ts": {
       "memory": 1024,
       "maxDuration": 60,
-      "excludeFiles": "{node_modules/.pnpm/onnxruntime-*,node_modules/.pnpm/@huggingface*,node_modules/.pnpm/@lancedb*,node_modules/.pnpm/@img*,node_modules/.pnpm/sharp*,node_modules/onnxruntime-*,node_modules/@huggingface/**,node_modules/@lancedb/**,node_modules/@img/**,node_modules/sharp/**,tests/**,benchmarks/**,docs/**}"
+      "excludeFiles": "{node_modules/**/{onnxruntime-*,@huggingface,@lancedb,@img,sharp}/**,tests/**,benchmarks/**,docs/**}"
     },
     "api/health.ts": {
       "memory": 256,
       "maxDuration": 10,
-      "excludeFiles": "{node_modules/.pnpm/onnxruntime-*,node_modules/.pnpm/@huggingface*,node_modules/.pnpm/@lancedb*,node_modules/.pnpm/@img*,node_modules/.pnpm/sharp*,node_modules/onnxruntime-*,node_modules/@huggingface/**,node_modules/@lancedb/**,node_modules/@img/**,node_modules/sharp/**,tests/**,benchmarks/**,docs/**}"
+      "excludeFiles": "{node_modules/**/{onnxruntime-*,@huggingface,@lancedb,@img,sharp}/**,tests/**,benchmarks/**,docs/**}"
     },
     "api/tokens.ts": {
       "memory": 256,
       "maxDuration": 15,
-      "excludeFiles": "{node_modules/.pnpm/onnxruntime-*,node_modules/.pnpm/@huggingface*,node_modules/.pnpm/@lancedb*,node_modules/.pnpm/@img*,node_modules/.pnpm/sharp*,node_modules/onnxruntime-*,node_modules/@huggingface/**,node_modules/@lancedb/**,node_modules/@img/**,node_modules/sharp/**,tests/**,benchmarks/**,docs/**}"
+      "excludeFiles": "{node_modules/**/{onnxruntime-*,@huggingface,@lancedb,@img,sharp}/**,tests/**,benchmarks/**,docs/**}"
     }
   },
   "routes": [
