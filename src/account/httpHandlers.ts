@@ -312,18 +312,68 @@ function isValidEmailFormat(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
-function isMissingAccountSchemaError(err: unknown): boolean {
+type StorageDiagKind =
+  | 'ok'
+  | 'schema_missing'
+  | 'supabase_auth_error'
+  | 'supabase_unreachable'
+  | 'storage_error';
+
+function classifyAccountStorageError(err: unknown): StorageDiagKind {
   const msg = err instanceof Error ? err.message : String(err);
-  return /PGRST205|42P01|Could not find the table|relation\s+"?ace_/i.test(msg);
+  if (
+    /PGRST205|PGRST204|42P01|Could not find the table|schema cache|relation\s+"?ace_|failed \(404\)/i.test(
+      msg,
+    )
+  ) {
+    return 'schema_missing';
+  }
+  if (
+    /failed \(401\)|failed \(403\)|42501|permission denied|Invalid API key|JWT|row-level security/i.test(
+      msg,
+    )
+  ) {
+    return 'supabase_auth_error';
+  }
+  if (
+    /ENOTFOUND|ECONNREFUSED|ETIMEDOUT|fetch failed|AbortError|network|failed \(5\d\d\)/i.test(msg)
+  ) {
+    return 'supabase_unreachable';
+  }
+  return 'storage_error';
+}
+
+function isMissingAccountSchemaError(err: unknown): boolean {
+  const kind = classifyAccountStorageError(err);
+  return (
+    kind === 'schema_missing' || kind === 'supabase_auth_error' || kind === 'supabase_unreachable'
+  );
 }
 
 function handleUnexpectedAccountHttpError(res: ServerResponse, err: unknown): void {
   if (res.writableEnded) return;
-  if (isMissingAccountSchemaError(err)) {
+  const kind = classifyAccountStorageError(err);
+  if (kind === 'schema_missing') {
     sendJson(res, 503, {
       error: 'ACCOUNT_SCHEMA_NOT_INITIALIZED',
       message:
         'Supabase account tables are not initialized yet. Run supabase/migrations/20261210_account_auth_cdk_quotas.sql in your Supabase SQL Editor.',
+    });
+    return;
+  }
+  if (kind === 'supabase_auth_error') {
+    sendJson(res, 503, {
+      error: 'SUPABASE_AUTH_ERROR',
+      message:
+        'Supabase rejected the request (401/403). Verify SUPABASE_SERVICE_ROLE_KEY in your environment variables and ensure supabase/migrations/20261210_account_auth_cdk_quotas.sql has been executed.',
+    });
+    return;
+  }
+  if (kind === 'supabase_unreachable') {
+    sendJson(res, 503, {
+      error: 'SUPABASE_UNREACHABLE',
+      message:
+        'Cannot reach SUPABASE_URL (project may be paused or URL invalid). Check SUPABASE_URL in your environment variables.',
     });
     return;
   }
@@ -378,6 +428,7 @@ async function handleAuthHttpRequestInner(
   if (method === 'GET' && (subPath === 'providers' || subPath === '')) {
     const defaults = getAccountQuotaDefaults();
     let schemaReady = true;
+    let storageStatus: StorageDiagKind = 'ok';
     let settings = {
       registrationEnabled: true,
       inviteRequired: false,
@@ -389,14 +440,12 @@ async function handleAuthHttpRequestInner(
     try {
       settings = await store.getSystemSettings();
     } catch (err) {
-      if (isMissingAccountSchemaError(err)) {
-        schemaReady = false;
-      } else {
-        throw err;
-      }
+      schemaReady = false;
+      storageStatus = classifyAccountStorageError(err);
     }
     sendJson(res, 200, {
       schemaReady,
+      storageStatus,
       registrationEnabled: settings.registrationEnabled,
       inviteRequired: settings.inviteRequired,
       emailVerificationRequired: settings.emailVerificationRequired,

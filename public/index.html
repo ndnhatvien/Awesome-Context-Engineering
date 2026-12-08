@@ -2552,9 +2552,18 @@
           ldHint.innerHTML = 'Set <code class="text-amber-300 font-mono">LINUXDO_CLIENT_ID</code> &amp; <code class="text-amber-300 font-mono">LINUXDO_CLIENT_SECRET</code> in environment to enable Linux.do OAuth.';
         }
         if (authProvidersMeta.schemaReady === false) {
+          const msgByStatus = {
+            schema_missing:
+              'Database schema pending: run supabase/migrations/20261210_account_auth_cdk_quotas.sql in your Supabase SQL Editor to enable persistent accounts.',
+            supabase_auth_error:
+              'Supabase rejected credentials (401/403): check SUPABASE_SERVICE_ROLE_KEY in Vercel Environment Variables and run supabase/migrations/20261210_account_auth_cdk_quotas.sql.',
+            supabase_unreachable:
+              'Cannot connect to SUPABASE_URL (project may be paused or URL invalid): check SUPABASE_URL in Vercel Environment Variables.',
+          };
           showBanner(
             'account-alert',
-            'Database schema pending: run supabase/migrations/20261210_account_auth_cdk_quotas.sql in your Supabase SQL Editor to enable persistent accounts.',
+            msgByStatus[authProvidersMeta.storageStatus] ||
+              'Account storage not ready yet — check Supabase connection and run supabase/migrations/20261210_account_auth_cdk_quotas.sql.',
             true
           );
         }
