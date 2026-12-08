@@ -90,8 +90,8 @@
 
       <div class="p-5 rounded-xl border border-slate-800 bg-slate-900/40">
         <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Available Tools</div>
-        <div class="mt-2 text-2xl font-bold text-white">4 Tools</div>
-        <div class="mt-1 text-xs text-slate-500">Retrieval, Expand, Memory, Commit</div>
+        <div id="meta-tools-count" class="mt-2 text-2xl font-bold text-white">6 Tools</div>
+        <div class="mt-1 text-xs text-slate-500">Retrieval, Expand, Impact, Memory, Tasks, Commit</div>
       </div>
     </div>
 
@@ -348,7 +348,7 @@
 
           <!-- Column 3: Usage Instructions & Active Token Card -->
           <div class="space-y-6">
-            <!-- Active Token Card -->
+              <!-- Active Token Card -->
             <div class="p-5 rounded-xl border border-slate-800 bg-slate-950 space-y-4">
               <div class="text-xs font-semibold uppercase text-slate-400 tracking-wider flex items-center justify-between">
                 <span>Current Active Token</span>
@@ -369,8 +369,20 @@
                 </div>
               </div>
 
+              <!-- Paste / Bootstrap Existing Bearer Token -->
+              <div class="pt-2 border-t border-slate-800/80 space-y-2">
+                <label class="block text-[11px] font-medium text-slate-300">Activate Existing Bearer Token (e.g. <code class="text-indigo-300 font-mono">ACE_API_TOKEN</code>)</label>
+                <div class="flex items-center gap-2">
+                  <input type="password" id="manual-token-input" placeholder="Paste ace_... or ACE_API_TOKEN"
+                    class="flex-1 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono">
+                  <button type="button" onclick="activateManualToken()" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition shrink-0">
+                    Activate
+                  </button>
+                </div>
+              </div>
+
               <div class="text-xs text-slate-400 leading-relaxed">
-                When active, all MCP requests and REST queries automatically include this token in the <code class="text-indigo-300 font-mono">Authorization: Bearer</code> header.
+                When active, all MCP requests, Token API calls, and REST queries include this token in the <code class="text-indigo-300 font-mono">Authorization: Bearer</code> header.
               </div>
             </div>
 
@@ -382,7 +394,7 @@
                 <div class="space-y-1">
                   <div class="font-medium text-white flex items-center gap-1.5">
                     <i class="fa-solid fa-shield-halved text-indigo-400"></i>
-                    <span>HTTP Bearer Header:</span>
+                    <span>HTTP Bearer Header (Required):</span>
                   </div>
                   <pre class="p-2 rounded bg-slate-900 border border-slate-800 text-[11px] font-mono text-indigo-300 overflow-x-auto">Authorization: Bearer ace_your_token_here</pre>
                 </div>
@@ -397,10 +409,10 @@
 
                 <div class="space-y-1">
                   <div class="font-medium text-white flex items-center gap-1.5">
-                    <i class="fa-solid fa-terminal text-indigo-400"></i>
-                    <span>CLI or Query Param:</span>
+                    <i class="fa-solid fa-cloud text-indigo-400"></i>
+                    <span>Vercel Bootstrap Env:</span>
                   </div>
-                  <pre class="p-2 rounded bg-slate-900 border border-slate-800 text-[11px] font-mono text-indigo-300 overflow-x-auto">http://.../api/mcp?token=ace_your_token_here</pre>
+                  <p class="text-slate-400">Set <code class="text-indigo-300 font-mono">ACE_API_TOKEN</code> (and <code class="text-indigo-300 font-mono">UPSTASH_REDIS_REST_URL</code> / <code class="text-indigo-300 font-mono">UPSTASH_REDIS_REST_TOKEN</code>) in Vercel Project Settings, then paste it above to mint stateless HMAC tokens.</p>
                 </div>
               </div>
             </div>
@@ -414,9 +426,9 @@
           <div>
             <h3 class="text-base font-semibold text-white flex items-center gap-2">
               <i class="fa-solid fa-vial-circle-check text-indigo-400"></i>
-              <span>Endpoint Testing Suite</span>
+              <span>Cloud Serverless &amp; Security Contract Suite</span>
             </h3>
-            <p class="text-xs text-slate-400 mt-1">Live test and verify compatibility endpoints for Augment Code, AI Agent frameworks, and external clients.</p>
+            <p class="text-xs text-slate-400 mt-1">Verifies Core Cloud Serverless APIs (<code class="text-emerald-300 font-mono">200 OK</code>) and Fail-Closed Local-Daemon routes (<code class="text-sky-300 font-mono">501 NOT_IMPLEMENTED</code> on Serverless).</p>
           </div>
           <button onclick="testAllEndpoints()" id="test-all-btn" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-medium transition shadow-lg shadow-indigo-600/25 flex items-center gap-2 shrink-0">
             <i class="fa-solid fa-play"></i>
@@ -424,19 +436,109 @@
           </button>
         </div>
 
+        <div id="cloud-readiness-pills" class="flex flex-wrap items-center gap-2 text-[11px]"></div>
+
         <div id="test-summary-banner" class="hidden p-3 rounded-lg border text-xs flex items-center justify-between">
           <span id="test-summary-text" class="font-medium flex items-center gap-2"></span>
-          <span id="test-summary-count" class="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900/60 font-semibold"></span>
+          <span id="test-summary-count" class="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900/60 font-semibold shrink-0"></span>
         </div>
 
-        <!-- Section A: Augment Discovery & Compatibility -->
+        <!-- Core Cloud Serverless Endpoints (7 Endpoints - Expect 200 OK) -->
         <div class="space-y-4 pt-2">
           <div class="flex items-center justify-between border-b border-slate-800 pb-2">
             <h4 class="text-xs font-semibold uppercase text-emerald-400 tracking-wider flex items-center gap-2">
-              <i class="fa-solid fa-compass"></i>
-              <span>Group A: Discovery & Compatibility Probes</span>
+              <i class="fa-solid fa-cloud-bolt"></i>
+              <span>Core Cloud Serverless Endpoints (7 Checks · Expect 200 OK)</span>
             </h4>
-            <span class="text-[11px] text-slate-500 font-mono">Augment Code Health & Model Discovery</span>
+            <span class="text-[11px] text-slate-500 font-mono">Active on Vercel Serverless</span>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <!-- /api/health -->
+            <div class="p-4 rounded-xl border border-slate-800 bg-slate-950 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400">GET · Public</span>
+                <span id="badge-health" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">Untested</span>
+              </div>
+              <div class="font-mono text-xs font-semibold text-white">/api/health</div>
+              <p class="text-xs text-slate-400">Cloud readiness, storage mode, and serverless capability flags.</p>
+              <div class="flex items-center justify-between pt-1">
+                <button onclick="runEndpointTest('health', 'GET', '/api/health', 200)" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-xs transition font-medium">Test Health</button>
+                <span id="latency-health" class="text-[11px] font-mono text-slate-500"></span>
+              </div>
+              <pre id="output-health" class="hidden p-2.5 bg-slate-900 border border-slate-800/80 rounded text-[11px] font-mono text-slate-300 overflow-x-auto max-h-28"></pre>
+            </div>
+
+            <!-- GET /api/mcp -->
+            <div class="p-4 rounded-xl border border-slate-800 bg-slate-950 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400">GET · Public</span>
+                <span id="badge-mcp-discovery" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">Untested</span>
+              </div>
+              <div class="font-mono text-xs font-semibold text-white">/api/mcp</div>
+              <p class="text-xs text-slate-400">Streamable HTTP MCP server discovery and registered tool names.</p>
+              <div class="flex items-center justify-between pt-1">
+                <button onclick="runEndpointTest('mcp-discovery', 'GET', '/api/mcp', 200)" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-xs transition font-medium">Test Discovery</button>
+                <span id="latency-mcp-discovery" class="text-[11px] font-mono text-slate-500"></span>
+              </div>
+              <pre id="output-mcp-discovery" class="hidden p-2.5 bg-slate-900 border border-slate-800/80 rounded text-[11px] font-mono text-slate-300 overflow-x-auto max-h-28"></pre>
+            </div>
+
+            <!-- POST /api/mcp (tools/list) -->
+            <div class="p-4 rounded-xl border border-slate-800 bg-slate-950 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-400">POST · Bearer</span>
+                <span id="badge-mcp-tools-list" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">Untested</span>
+              </div>
+              <div class="font-mono text-xs font-semibold text-white">/api/mcp (tools/list)</div>
+              <p class="text-xs text-slate-400">JSON-RPC 2.0 <code class="text-indigo-300">tools/list</code> returning the unified 6-tool slim schema.</p>
+              <div class="flex items-center justify-between pt-1">
+                <button onclick="runEndpointTest('mcp-tools-list', 'POST', '/api/mcp', 200)" class="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-xs transition font-medium">Test JSON-RPC</button>
+                <span id="latency-mcp-tools-list" class="text-[11px] font-mono text-slate-500"></span>
+              </div>
+              <pre id="output-mcp-tools-list" class="hidden p-2.5 bg-slate-900 border border-slate-800/80 rounded text-[11px] font-mono text-slate-300 overflow-x-auto max-h-28"></pre>
+            </div>
+
+            <!-- GET /api/tokens -->
+            <div class="p-4 rounded-xl border border-slate-800 bg-slate-950 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400">GET · Bearer</span>
+                <span id="badge-tokens-list" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">Untested</span>
+              </div>
+              <div class="font-mono text-xs font-semibold text-white">/api/tokens</div>
+              <p class="text-xs text-slate-400">Authenticated owner-scoped token listing with Upstash rate-limit guard.</p>
+              <div class="flex items-center justify-between pt-1">
+                <button onclick="runEndpointTest('tokens-list', 'GET', '/api/tokens', 200)" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-xs transition font-medium">Test Tokens</button>
+                <span id="latency-tokens-list" class="text-[11px] font-mono text-slate-500"></span>
+              </div>
+              <pre id="output-tokens-list" class="hidden p-2.5 bg-slate-900 border border-slate-800/80 rounded text-[11px] font-mono text-slate-300 overflow-x-auto max-h-28"></pre>
+            </div>
+
+            <!-- POST /api/search -->
+            <div class="p-4 rounded-xl border border-slate-800 bg-slate-950 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-400">POST · Bearer</span>
+                <span id="badge-api-search" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">Untested</span>
+              </div>
+              <div class="font-mono text-xs font-semibold text-white">/api/search</div>
+              <p class="text-xs text-slate-400">Cloud hybrid vector retrieval &amp; context packing over Supabase pgvector.</p>
+              <div class="flex items-center justify-between pt-1">
+                <button onclick="runEndpointTest('api-search', 'POST', '/api/search', 200)" class="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-xs transition font-medium">Test Search</button>
+                <span id="latency-api-search" class="text-[11px] font-mono text-slate-500"></span>
+              </div>
+              <pre id="output-api-search" class="hidden p-2.5 bg-slate-900 border border-slate-800/80 rounded text-[11px] font-mono text-slate-300 overflow-x-auto max-h-28"></pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section A: Augment Discovery & Compatibility (Local Daemon Only -> 501 Fail-Closed on Serverless) -->
+        <div class="space-y-4 pt-4 border-t border-slate-800">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+            <h4 class="text-xs font-semibold uppercase text-sky-400 tracking-wider flex items-center gap-2">
+              <i class="fa-solid fa-compass"></i>
+              <span>Group A: Discovery Probes (Local Daemon · 501 Fail-Closed on Cloud)</span>
+            </h4>
+            <span class="text-[11px] text-slate-500 font-mono">Expect 501 NOT_IMPLEMENTED on Serverless</span>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -463,11 +565,11 @@
         <!-- Section B: File / Blob / Context Sync (9 endpoints) -->
         <div class="space-y-4 pt-2">
           <div class="flex items-center justify-between border-b border-slate-800 pb-2">
-            <h4 class="text-xs font-semibold uppercase text-indigo-400 tracking-wider flex items-center gap-2">
+            <h4 class="text-xs font-semibold uppercase text-sky-400 tracking-wider flex items-center gap-2">
               <i class="fa-solid fa-arrows-rotate"></i>
-              <span>Group B: File / Blob / Context Sync (9 Endpoints)</span>
+              <span>Group B: File / Blob / Context Sync (9 Local-Daemon Routes · 501 Fail-Closed on Cloud)</span>
             </h4>
-            <span class="text-[11px] text-slate-500 font-mono">Augment Code Context Sync Protocol</span>
+            <span class="text-[11px] text-slate-500 font-mono">Expect 501 NOT_IMPLEMENTED on Serverless</span>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -615,9 +717,9 @@
           <div class="flex items-center justify-between border-b border-slate-800 pb-2">
             <h4 class="text-xs font-semibold uppercase text-purple-400 tracking-wider flex items-center gap-2">
               <i class="fa-solid fa-robot"></i>
-              <span>Group C: Agents / Tools (7 Endpoints)</span>
+              <span>Group C: Agent Retrieval (200 OK) &amp; Stateful Agent Mutations (501 Fail-Closed on Cloud)</span>
             </h4>
-            <span class="text-[11px] text-slate-500 font-mono">Agent Orchestration & Context Tools</span>
+            <span class="text-[11px] text-slate-500 font-mono">2 Cloud Retrieval + 5 Fail-Closed Local Routes</span>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1122,6 +1224,34 @@
 
   <script>
     const baseUrl = window.location.origin;
+    let serverHealthState = { mode: 'serverless', capabilities: {} };
+
+    function renderCloudReadinessPills() {
+      const el = document.getElementById('cloud-readiness-pills');
+      if (!el) return;
+      const hasToken = Boolean(localStorage.getItem('ace_api_token'));
+      const caps = serverHealthState.capabilities || {};
+      const hasByokEmb = Boolean(localStorage.getItem('ace_emb_key'));
+      const hasByokRerank = Boolean(localStorage.getItem('ace_rerank_key'));
+      const embReady = Boolean(caps.embeddingsConfigured || hasByokEmb);
+      const rerankReady = Boolean(caps.rerankerConfigured || hasByokRerank);
+
+      const pill = (ok, label, actionJs) => {
+        const cls = ok
+          ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+          : 'bg-amber-500/10 text-amber-300 border-amber-500/30 hover:bg-amber-500/20 cursor-pointer';
+        const icon = ok ? 'fa-circle-check text-emerald-400' : 'fa-triangle-exclamation text-amber-400';
+        const clickAttr = !ok && actionJs ? `onclick="${actionJs}"` : '';
+        return `<span ${clickAttr} class="px-2.5 py-1 rounded-full border flex items-center gap-1.5 ${cls}"><i class="fa-solid ${icon}"></i><span>${label}</span></span>`;
+      };
+
+      el.innerHTML = [
+        pill(hasToken, hasToken ? 'Bearer Token: Active' : 'Bearer Token: Not Set (Click to Activate)', "switchTab('tokens')"),
+        pill(caps.rateLimiter !== false, caps.rateLimiter ? 'Upstash Redis: Ready' : 'Upstash Redis: Set UPSTASH_REDIS_REST_* on Vercel', ''),
+        pill(Boolean(caps.supabase), caps.supabase ? 'Supabase pgvector: Ready' : 'Storage: Local', ''),
+        pill(embReady && rerankReady, embReady && rerankReady ? 'Embeddings & Reranker: Ready' : 'Embeddings/Reranker: Configure BYOK or Vercel Env', 'toggleConfigModal()'),
+      ].join('');
+    }
 
     // Load initial health status
     async function checkHealth() {
@@ -1129,13 +1259,19 @@
         const res = await fetch('/api/health');
         if (!res.ok) throw new Error('Health check failed');
         const data = await res.json();
-        
+        serverHealthState = {
+          mode: data.mode || 'serverless',
+          capabilities: data.capabilities || {},
+        };
+
         document.getElementById('status-text').textContent = 'Online';
         document.getElementById('meta-cloud-ready').textContent = `Cloud Ready: ${data.cloudReady ? 'Yes' : 'No'}`;
-        document.getElementById('meta-storage').firstElementChild.textContent = data.storage.toUpperCase();
+        document.getElementById('meta-storage').firstElementChild.textContent = (data.storage || 'local').toUpperCase();
+        renderCloudReadinessPills();
       } catch (err) {
         document.getElementById('status-text').textContent = 'Degraded';
         document.getElementById('status-badge').className = 'flex items-center space-x-2 text-xs px-3 py-1.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20';
+        renderCloudReadinessPills();
       }
     }
 
@@ -1289,10 +1425,10 @@
         timeSpan.textContent = `Completed in ${duration}ms`;
         timeSpan.classList.remove('hidden');
 
-        if (data.isError) {
-          resultsCount.textContent = 'Error';
+        if (!res.ok || data.isError) {
+          resultsCount.textContent = `Error (${res.status})`;
           resultsCount.className = 'px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-xs';
-          outputContent.textContent = data.content?.[0]?.text || JSON.stringify(data, null, 2);
+          outputContent.textContent = data.content?.[0]?.text || data.message || JSON.stringify(data, null, 2);
         } else {
           resultsCount.textContent = 'Success';
           resultsCount.className = 'px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs';
@@ -1357,15 +1493,116 @@
 
       toggleConfigModal();
       populateSnippets();
+      renderCloudReadinessPills();
       alert('BYOK Settings saved! MCP snippet and Playground are now updated.');
     }
 
-    // Endpoint Testing Suite
-    async function runEndpointTest(id, method, path) {
+    // Cloud Serverless & Security Contract Suite
+    const ENDPOINTS_TO_TEST = [
+      { "id": "health", "method": "GET", "path": "/api/health", "expectedCloudStatus": 200, "requiresAuth": false },
+      { "id": "mcp-discovery", "method": "GET", "path": "/api/mcp", "expectedCloudStatus": 200, "requiresAuth": false },
+      { "id": "mcp-tools-list", "method": "POST", "path": "/api/mcp", "expectedCloudStatus": 200, "requiresAuth": true },
+      { "id": "tokens-list", "method": "GET", "path": "/api/tokens", "expectedCloudStatus": 200, "requiresAuth": true },
+      { "id": "api-search", "method": "POST", "path": "/api/search", "expectedCloudStatus": 200, "requiresAuth": true },
+      { "id": "codebase-retrieval", "method": "POST", "path": "/agents/codebase-retrieval", "expectedCloudStatus": 200, "requiresAuth": true },
+      { "id": "codebase-retrieval-raw", "method": "POST", "path": "/agents/codebase-retrieval-raw", "expectedCloudStatus": 200, "requiresAuth": true },
+      { "id": "get-models", "method": "GET", "path": "/get-models", "expectedCloudStatus": 501, "requiresAuth": false },
+      { "id": "context-canvas", "method": "GET", "path": "/context-canvas/list", "expectedCloudStatus": 501, "requiresAuth": false },
+      { "id": "search-external", "method": "GET", "path": "/search-external-sources", "expectedCloudStatus": 501, "requiresAuth": false },
+      { "id": "batch-upload", "method": "POST", "path": "/batch-upload", "expectedCloudStatus": 501, "requiresAuth": false },
+      { "id": "checkpoint-blobs", "method": "POST", "path": "/checkpoint-blobs", "expectedCloudStatus": 501, "requiresAuth": false },
+      { "id": "find-missing", "method": "POST", "path": "/find-missing", "expectedCloudStatus": 501, "requiresAuth": false },
+      { "id": "save-chat", "method": "POST", "path": "/save-chat", "expectedCloudStatus": 501, "requiresAuth": false },
+      { "id": "indexed-commits-get", "method": "GET", "path": "/indexed-commits/get-latest-blobset", "expectedCloudStatus": 501, "requiresAuth": false },
+      { "id": "indexed-commits-register", "method": "POST", "path": "/indexed-commits/register-blobset", "expectedCloudStatus": 501, "requiresAuth": false },
+      { "id": "chat-exchanges", "method": "GET", "path": "/chat/exchanges/list", "expectedCloudStatus": 501, "requiresAuth": false },
+      { "id": "list-remote-tools", "method": "GET", "path": "/agents/list-remote-tools", "expectedCloudStatus": 501, "requiresAuth": false },
+      { "id": "run-remote-tool", "method": "POST", "path": "/agents/run-remote-tool", "expectedCloudStatus": 501, "requiresAuth": false },
+      { "id": "edit-file", "method": "POST", "path": "/agents/edit-file", "expectedCloudStatus": 501, "requiresAuth": false },
+      { "id": "check-tool-safety", "method": "POST", "path": "/agents/check-tool-safety", "expectedCloudStatus": 501, "requiresAuth": false },
+      { "id": "revoke-tool-access", "method": "POST", "path": "/agents/revoke-tool-access", "expectedCloudStatus": 501, "requiresAuth": false }
+    ];
+
+    function buildEndpointTestPayload(id) {
+      if (id === 'mcp-tools-list') {
+        return { jsonrpc: '2.0', id: 1, method: 'tools/list' };
+      }
+      if (id === 'api-search') {
+        const queryInput = document.getElementById('test-retrieval-query');
+        const query = queryInput ? queryInput.value.trim() : 'Trace authentication flow';
+        return {
+          query: query || 'Trace authentication flow',
+          repo_path: document.getElementById('repo-input')?.value.trim() || 'default'
+        };
+      }
+      if (id === 'codebase-retrieval' || id === 'codebase-retrieval-raw') {
+        const queryInput = document.getElementById('test-retrieval-query');
+        const query = queryInput ? queryInput.value.trim() : 'Trace authentication flow';
+        return {
+          information_request: query || 'Trace authentication flow',
+          repo_path: document.getElementById('repo-input')?.value.trim() || 'default'
+        };
+      }
+      if (id === 'batch-upload') {
+        return {
+          repo_path: 'default',
+          blobs: [{ hash: 'b1a2c3d4e5f6', path: 'src/index.ts', content: 'export const version = "1.0.0";' }]
+        };
+      }
+      if (id === 'checkpoint-blobs') {
+        return {
+          checkpoint_id: `chk_${Date.now()}`,
+          blobs: ['b1a2c3d4e5f6'],
+          message: 'Context snapshot checkpoint'
+        };
+      }
+      if (id === 'find-missing') {
+        return { hashes: ['b1a2c3d4e5f6', 'f9e8d7c6b5a4'] };
+      }
+      if (id === 'save-chat') {
+        return {
+          session_id: `session_${Date.now()}`,
+          title: 'Context Sync Test',
+          messages: [{ role: 'user', content: 'What is Context Canvas?' }]
+        };
+      }
+      if (id === 'indexed-commits-register') {
+        return {
+          commit_hash: 'c0ffee1234567890abcdef',
+          blobset: ['b1a2c3d4e5f6']
+        };
+      }
+      if (id === 'run-remote-tool') {
+        return { tool_name: 'health_check', tool_args: { probe: true } };
+      }
+      if (id === 'edit-file') {
+        return {
+          file_path: 'src/example.ts',
+          patch: '--- a/src/example.ts\n+++ b/src/example.ts\n@@ -1,1 +1,1 @@\n-// old\n+// new\n',
+          dry_run: true
+        };
+      }
+      if (id === 'check-tool-safety') {
+        return {
+          tool_name: 'codebase-retrieval',
+          parameters: { information_request: 'find auth handler' }
+        };
+      }
+      if (id === 'revoke-tool-access') {
+        return { tool_name: 'terminal_exec', session_id: 'demo_session' };
+      }
+      return {};
+    }
+
+    async function runEndpointTest(id, method, path, explicitExpectedStatus) {
       const badge = document.getElementById(`badge-${id}`);
       const latency = document.getElementById(`latency-${id}`);
       const output = document.getElementById(`output-${id}`);
-      if (!badge || !latency || !output) return false;
+      if (!badge || !latency || !output) return { ok: false, status: 0 };
+
+      const spec = ENDPOINTS_TO_TEST.find(ep => ep.id === id);
+      const isServerless = (serverHealthState.mode || 'serverless') === 'serverless';
+      const expectedStatus = explicitExpectedStatus || (isServerless ? (spec ? spec.expectedCloudStatus : 200) : 200);
 
       badge.textContent = 'Testing...';
       badge.className = 'text-[11px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 animate-pulse font-mono';
@@ -1396,63 +1633,7 @@
 
         const options = { method, headers };
         if (method === 'POST') {
-          if (id === 'codebase-retrieval' || id === 'codebase-retrieval-raw') {
-            const queryInput = document.getElementById('test-retrieval-query');
-            const query = queryInput ? queryInput.value.trim() : 'Trace authentication flow';
-            options.body = JSON.stringify({
-              information_request: query || 'Trace authentication flow',
-              repo_path: 'default'
-            });
-          } else if (id === 'batch-upload') {
-            options.body = JSON.stringify({
-              repo_path: 'default',
-              blobs: [{ hash: 'b1a2c3d4e5f6', path: 'src/index.ts', content: 'export const version = "1.0.0";' }]
-            });
-          } else if (id === 'checkpoint-blobs') {
-            options.body = JSON.stringify({
-              checkpoint_id: `chk_${Date.now()}`,
-              blobs: ['b1a2c3d4e5f6'],
-              message: 'Context snapshot checkpoint'
-            });
-          } else if (id === 'find-missing') {
-            options.body = JSON.stringify({
-              hashes: ['b1a2c3d4e5f6', 'f9e8d7c6b5a4']
-            });
-          } else if (id === 'save-chat') {
-            options.body = JSON.stringify({
-              session_id: `session_${Date.now()}`,
-              title: 'Context Sync Test',
-              messages: [{ role: 'user', content: 'What is Context Canvas?' }]
-            });
-          } else if (id === 'indexed-commits-register') {
-            options.body = JSON.stringify({
-              commit_hash: 'c0ffee1234567890abcdef',
-              blobset: ['b1a2c3d4e5f6']
-            });
-          } else if (id === 'run-remote-tool') {
-            options.body = JSON.stringify({
-              tool_name: 'health_check',
-              tool_args: { probe: true }
-            });
-          } else if (id === 'edit-file') {
-            options.body = JSON.stringify({
-              file_path: 'src/example.ts',
-              patch: '--- a/src/example.ts\n+++ b/src/example.ts\n@@ -1,1 +1,1 @@\n-// old\n+// new\n',
-              dry_run: true
-            });
-          } else if (id === 'check-tool-safety') {
-            options.body = JSON.stringify({
-              tool_name: 'codebase-retrieval',
-              parameters: { information_request: 'find auth handler' }
-            });
-          } else if (id === 'revoke-tool-access') {
-            options.body = JSON.stringify({
-              tool_name: 'terminal_exec',
-              session_id: 'demo_session'
-            });
-          } else {
-            options.body = JSON.stringify({});
-          }
+          options.body = JSON.stringify(buildEndpointTestPayload(id));
         }
 
         const res = await fetch(path, options);
@@ -1470,15 +1651,29 @@
         output.classList.remove('hidden');
         output.textContent = typeof data === 'object' ? JSON.stringify(data, null, 2) : data;
 
-        if (res.ok) {
+        if (expectedStatus === 501 && res.status === 501 && data && data.error === 'NOT_IMPLEMENTED') {
+          badge.textContent = '501 Fail-Closed ✓';
+          badge.className = 'text-[11px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/30 font-mono';
+          return { ok: true, status: res.status };
+        }
+
+        if (expectedStatus === 200 && res.ok) {
           badge.textContent = `${res.status} OK`;
           badge.className = 'text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-mono';
-          return true;
+          return { ok: true, status: res.status };
+        }
+
+        if (res.status === 401) {
+          badge.textContent = '401 Token Needed';
+          badge.className = 'text-[11px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono';
+        } else if (res.status === 503) {
+          badge.textContent = '503 Redis Needed';
+          badge.className = 'text-[11px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono';
         } else {
           badge.textContent = `${res.status} Error`;
           badge.className = 'text-[11px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-400 font-mono';
-          return false;
         }
+        return { ok: false, status: res.status };
       } catch (err) {
         const duration = Math.round(performance.now() - startTime);
         latency.textContent = `${duration}ms`;
@@ -1486,7 +1681,7 @@
         badge.className = 'text-[11px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-400 font-mono';
         output.classList.remove('hidden');
         output.textContent = `Fetch error: ${err.message}`;
-        return false;
+        return { ok: false, status: 0 };
       }
     }
 
@@ -1495,32 +1690,14 @@
       btn.disabled = true;
       btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>Running Tests...</span>';
 
-      const endpointsToTest = [
-        { id: 'get-models', method: 'GET', path: '/get-models' },
-        { id: 'context-canvas', method: 'GET', path: '/context-canvas/list' },
-        { id: 'search-external', method: 'GET', path: '/search-external-sources' },
-        { id: 'batch-upload', method: 'POST', path: '/batch-upload' },
-        { id: 'checkpoint-blobs', method: 'POST', path: '/checkpoint-blobs' },
-        { id: 'find-missing', method: 'POST', path: '/find-missing' },
-        { id: 'save-chat', method: 'POST', path: '/save-chat' },
-        { id: 'indexed-commits-get', method: 'GET', path: '/indexed-commits/get-latest-blobset' },
-        { id: 'indexed-commits-register', method: 'POST', path: '/indexed-commits/register-blobset' },
-        { id: 'chat-exchanges', method: 'GET', path: '/chat/exchanges/list' },
-        { id: 'codebase-retrieval', method: 'POST', path: '/agents/codebase-retrieval' },
-        { id: 'codebase-retrieval-raw', method: 'POST', path: '/agents/codebase-retrieval-raw' },
-        { id: 'list-remote-tools', method: 'GET', path: '/agents/list-remote-tools' },
-        { id: 'run-remote-tool', method: 'POST', path: '/agents/run-remote-tool' },
-        { id: 'edit-file', method: 'POST', path: '/agents/edit-file' },
-        { id: 'check-tool-safety', method: 'POST', path: '/agents/check-tool-safety' },
-        { id: 'revoke-tool-access', method: 'POST', path: '/agents/revoke-tool-access' }
-      ];
-
       const results = await Promise.all(
-        endpointsToTest.map(ep => runEndpointTest(ep.id, ep.method, ep.path))
+        ENDPOINTS_TO_TEST.map(ep => runEndpointTest(ep.id, ep.method, ep.path, ep.expectedCloudStatus))
       );
 
-      const passed = results.filter(Boolean).length;
+      const passed = results.filter(r => r && r.ok).length;
       const total = results.length;
+      const authMissing = results.filter(r => r && r.status === 401).length;
+      const redisMissing = results.filter(r => r && r.status === 503).length;
       const banner = document.getElementById('test-summary-banner');
       const text = document.getElementById('test-summary-text');
       const count = document.getElementById('test-summary-count');
@@ -1529,11 +1706,17 @@
       count.textContent = `${passed}/${total} Passed`;
 
       if (passed === total) {
-        banner.className = 'p-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 text-xs flex items-center justify-between';
-        text.innerHTML = `<span class="flex items-center gap-2"><i class="fa-solid fa-circle-check text-emerald-400"></i> All ${total} endpoints operational!</span>`;
+        banner.className = 'p-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 text-xs flex items-center justify-between gap-2';
+        text.innerHTML = `<span class="flex items-center gap-2"><i class="fa-solid fa-circle-check text-emerald-400"></i> All ${total} Cloud Serverless (200 OK) &amp; Fail-Closed (501) contracts verified!</span>`;
+      } else if (authMissing > 0 && passed + authMissing === total) {
+        banner.className = 'p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-300 text-xs flex items-center justify-between gap-2';
+        text.innerHTML = `<span class="flex items-center gap-2"><i class="fa-solid fa-key text-amber-400"></i> ${passed}/${total} contracts verified — ${authMissing} protected Cloud endpoint(s) require an Active Bearer Token (<a href="javascript:switchTab('tokens')" class="underline font-semibold">activate in API Tokens tab</a>).</span>`;
+      } else if (redisMissing > 0 && passed + redisMissing + authMissing === total) {
+        banner.className = 'p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-300 text-xs flex items-center justify-between gap-2';
+        text.innerHTML = `<span class="flex items-center gap-2"><i class="fa-solid fa-database text-amber-400"></i> ${passed}/${total} contracts verified — ${redisMissing} rate-limited endpoint(s) returned 503 (set UPSTASH_REDIS_REST_URL &amp; UPSTASH_REDIS_REST_TOKEN on Vercel).</span>`;
       } else {
-        banner.className = 'p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-300 text-xs flex items-center justify-between';
-        text.innerHTML = `<span class="flex items-center gap-2"><i class="fa-solid fa-triangle-exclamation text-amber-400"></i> ${total - passed} of ${total} endpoint(s) returned non-200 responses.</span>`;
+        banner.className = 'p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-300 text-xs flex items-center justify-between gap-2';
+        text.innerHTML = `<span class="flex items-center gap-2"><i class="fa-solid fa-triangle-exclamation text-amber-400"></i> ${total - passed} of ${total} contract check(s) failed — inspect individual cards below.</span>`;
       }
 
       btn.disabled = false;
@@ -1587,11 +1770,33 @@
           mcpBannerText.textContent = 'Active API Token: None (anonymous mode)';
         }
       }
+      renderCloudReadinessPills();
+    }
+
+    function activateManualToken() {
+      const input = document.getElementById('manual-token-input');
+      const value = input ? input.value.trim() : '';
+      if (!value) {
+        alert('Please paste a valid Bearer token (e.g. ACE_API_TOKEN or ace_s1_...).');
+        return;
+      }
+      localStorage.setItem('ace_api_token', value);
+      if (input) input.value = '';
+      updateActiveTokenDisplay();
+      populateSnippets();
+      refreshTokensList();
+      alert('Bearer token activated in browser! Protected MCP & Search calls will now include Authorization: Bearer.');
     }
 
     async function handleCreateToken(e) {
       if (e) e.preventDefault();
-      const userId = document.getElementById('new-token-userId').value.trim() || 'developer';
+      const activeToken = localStorage.getItem('ace_api_token');
+      if (!activeToken) {
+        alert('Token creation requires an active Bearer token. Paste your Vercel ACE_API_TOKEN in "Activate Existing Bearer Token" on the right first.');
+        return;
+      }
+
+      const userIdInput = document.getElementById('new-token-userId').value.trim();
       const description = document.getElementById('new-token-desc').value.trim();
       const expiresInDays = document.getElementById('new-token-expires').value;
 
@@ -1602,22 +1807,24 @@
       try {
         const res = await fetch('/api/tokens', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${activeToken}`,
+          },
           body: JSON.stringify({
-            userId,
             description: description || undefined,
             expiresInDays: expiresInDays && expiresInDays !== '0' ? parseInt(expiresInDays, 10) : undefined,
           }),
         });
 
         const data = await res.json();
-        if (data.success && data.token) {
+        if (res.ok && data.success && data.token) {
           localStorage.setItem('ace_api_token', data.token);
 
           const tokenRecord = {
             id: data.tokenId,
             token: data.token,
-            userId: data.userId || userId,
+            userId: data.userId || userIdInput || 'developer',
             description: data.description || description,
             createdAt: data.createdAt || Date.now(),
             expiresAt: data.expiresAt || (expiresInDays && expiresInDays !== '0' ? Date.now() + parseInt(expiresInDays, 10) * 86400000 : null),
@@ -1636,7 +1843,7 @@
           populateSnippets();
           refreshTokensList();
         } else {
-          alert('Failed to create token: ' + (data.error || 'Unknown error'));
+          alert('Failed to create token: ' + (data.message || data.error || `HTTP ${res.status}`));
         }
       } catch (err) {
         alert('Error creating token: ' + err.message);
@@ -1660,17 +1867,21 @@
       const container = document.getElementById('tokens-table-container');
       if (!container) return;
 
-      const userId = document.getElementById('new-token-userId')?.value.trim() || 'developer';
+      const activeToken = localStorage.getItem('ace_api_token');
       let serverTokens = [];
 
-      try {
-        const res = await fetch(`/api/tokens?userId=${encodeURIComponent(userId)}`);
-        const data = await res.json();
-        if (data.success && Array.isArray(data.tokens)) {
-          serverTokens = data.tokens;
+      if (activeToken) {
+        try {
+          const res = await fetch('/api/tokens', {
+            headers: { 'Authorization': `Bearer ${activeToken}` },
+          });
+          const data = await res.json();
+          if (res.ok && data.success && Array.isArray(data.tokens)) {
+            serverTokens = data.tokens;
+          }
+        } catch {
+          // Fallback to local history
         }
-      } catch {
-        // Fallback
       }
 
       let localTokens = [];
@@ -1695,13 +1906,11 @@
         container.innerHTML = `
           <div class="text-center py-8 border border-dashed border-slate-800 rounded-lg text-slate-500 text-xs">
             <i class="fa-solid fa-key text-slate-600 text-2xl mb-2 block"></i>
-            <span>No tokens registered yet. Generate your first API token above!</span>
+            <span>${activeToken ? 'No tokens registered yet. Generate a token above!' : 'Paste your ACE_API_TOKEN on the right to authenticate and manage tokens.'}</span>
           </div>
         `;
         return;
       }
-
-      const activeToken = localStorage.getItem('ace_api_token');
 
       container.innerHTML = allTokens.map(token => {
         const isCurrentActive = activeToken && (activeToken === token.token);
@@ -1762,10 +1971,16 @@
         return;
       }
 
-      try {
-        await fetch(`/api/tokens/${tokenId}`, { method: 'DELETE' });
-      } catch {
-        // Fallback
+      const activeToken = localStorage.getItem('ace_api_token');
+      if (activeToken) {
+        try {
+          await fetch(`/api/tokens/${tokenId}`, {
+            method: 'DELETE',
+            headers: { 'Authorization': `Bearer ${activeToken}` },
+          });
+        } catch {
+          // Fallback
+        }
       }
 
       try {
@@ -1795,7 +2010,7 @@
     function copyActiveToken() {
       const active = localStorage.getItem('ace_api_token');
       if (!active) {
-        alert('No active token. Generate one first!');
+        alert('No active token. Generate or paste one first!');
         return;
       }
       navigator.clipboard.writeText(active);

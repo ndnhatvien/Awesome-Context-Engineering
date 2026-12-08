@@ -26,9 +26,8 @@ export class ContextPacker {
     // 1. 按文件分组
     const byFile = this.groupByFile(chunks);
 
-    // 2. 每个文件内合并区间 + 从原文件切片
-    const db = initDb(this.projectId);
-    let contentMap: Map<string, string>;
+    // 2. 每个文件内合并区间 + 从原文件切片（云端无本地原文件缓存时回退至 chunk display_code）
+    let contentMap = new Map<string, string>();
 
     // 按文件最高得分排序
     const sortedFiles = Object.entries(byFile)
@@ -40,27 +39,32 @@ export class ContextPacker {
       .sort((a, b) => b.maxScore - a.maxScore);
 
     try {
-      // 性能优化：批量读取所有文件内容（N 次 SELECT → 1 次）
-      const allFilePaths = sortedFiles.map((f) => f.filePath);
-      const placeholders = allFilePaths.map(() => '?').join(',');
-      const rows = db
-        .prepare(`SELECT path, content FROM files WHERE path IN (${placeholders})`)
-        .all(...allFilePaths) as Array<{ path: string; content: string }>;
-      contentMap = new Map(rows.map((r) => [r.path, r.content]));
-    } finally {
-      db.close();
+      const db = initDb(this.projectId);
+      try {
+        // 性能优化：批量读取所有文件内容（N 次 SELECT → 1 次）
+        const allFilePaths = sortedFiles.map((f) => f.filePath);
+        const placeholders = allFilePaths.map(() => '?').join(',');
+        const rows = db
+          .prepare(`SELECT path, content FROM files WHERE path IN (${placeholders})`)
+          .all(...allFilePaths) as Array<{ path: string; content: string }>;
+        contentMap = new Map(rows.map((r) => [r.path, r.content]));
+      } finally {
+        db.close();
+      }
+    } catch {
+      // Serverless / Supabase 云端模式无本地 SQLite 文件缓存时，使用 display_code 兜底
     }
 
     const result: Array<{ filePath: string; segments: Segment[] }> = [];
     let totalChars = 0;
 
     for (const { filePath, chunks: fileChunks } of sortedFiles) {
-      // 从批量结果中获取文件内容
+      // 从批量结果中获取文件内容；若本地不存在原文件则从 chunk display_code 构建段落
       const content = contentMap.get(filePath);
-      if (!content) continue;
-
-      // 合并区间
-      const segments = this.mergeAndSlice(fileChunks, content);
+      const segments = content
+        ? this.mergeAndSlice(fileChunks, content)
+        : this.buildChunkFallbackSegments(filePath, fileChunks);
+      if (segments.length === 0) continue;
 
       // 每文件最多 N 段
       const topSegments = segments
@@ -158,6 +162,45 @@ export class ContextPacker {
         text: content.slice(iv.start, iv.end),
       };
     });
+  }
+
+  /**
+   * 云端模式无本地原文件缓存时，直接从 chunk.record.display_code 组装段落
+   */
+  private buildChunkFallbackSegments(filePath: string, chunks: ScoredChunk[]): Segment[] {
+    const byChunkIndex = new Map<number, ScoredChunk>();
+    for (const chunk of chunks) {
+      const prev = byChunkIndex.get(chunk.chunkIndex);
+      if (!prev || chunk.score > prev.score) {
+        byChunkIndex.set(chunk.chunkIndex, chunk);
+      }
+    }
+
+    const sorted = Array.from(byChunkIndex.values()).sort(
+      (a, b) => a.record.raw_start - b.record.raw_start || a.chunkIndex - b.chunkIndex,
+    );
+
+    const segments: Segment[] = [];
+    let runningLine = 1;
+    for (const chunk of sorted) {
+      const text = chunk.record.display_code || '';
+      if (!text.trim()) continue;
+      const lineCount = Math.max(1, text.split('\n').length);
+      const startLine = chunk.record.raw_start === 0 ? 1 : runningLine;
+      const endLine = startLine + lineCount - 1;
+      runningLine = endLine + 1;
+      segments.push({
+        filePath,
+        rawStart: chunk.record.raw_start,
+        rawEnd: chunk.record.raw_end,
+        startLine,
+        endLine,
+        score: chunk.score,
+        breadcrumb: chunk.record.breadcrumb,
+        text,
+      });
+    }
+    return segments;
   }
 
   /**

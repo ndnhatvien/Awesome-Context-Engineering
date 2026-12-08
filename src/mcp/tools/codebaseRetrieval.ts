@@ -204,6 +204,50 @@ export function normalizeRepoPath(repoPath: string): string {
 }
 
 /**
+ * 解析检索目标：
+ * - 本地模式（或传入了真实存在的绝对目录）：校验本地目录并自动增量建索引
+ * - Supabase 云端模式且传入逻辑项目标识（如 "default"）：直接按云端 project_id 查询，不访问本地磁盘
+ */
+function resolveRetrievalTarget(
+  repoPath: string,
+  cloudSupabaseMode: boolean,
+): {
+  normalizedRepoPath: string;
+  projectId: string;
+  shouldEnsureLocalIndex: boolean;
+} {
+  if (path.isAbsolute(repoPath)) {
+    const normalizedRepoPath = normalizeRepoPath(repoPath);
+    return {
+      normalizedRepoPath,
+      projectId: generateProjectId(normalizedRepoPath),
+      shouldEnsureLocalIndex: true,
+    };
+  }
+
+  if (!cloudSupabaseMode) {
+    // 非云端模式严格要求绝对路径
+    const normalizedRepoPath = normalizeRepoPath(repoPath);
+    return {
+      normalizedRepoPath,
+      projectId: generateProjectId(normalizedRepoPath),
+      shouldEnsureLocalIndex: true,
+    };
+  }
+
+  const trimmed = repoPath.trim();
+  if (!trimmed || trimmed.length > 256 || /[\r\n\0]/.test(trimmed) || trimmed.includes('..')) {
+    throw new Error('Invalid cloud project identifier in repo_path');
+  }
+
+  return {
+    normalizedRepoPath: trimmed,
+    projectId: trimmed,
+    shouldEnsureLocalIndex: false,
+  };
+}
+
+/**
  * 归一化语言过滤参数为统一的 languageFilter 数组
  * @returns 归一化后的语言过滤列表，undefined 表示无语言过滤
  */
@@ -451,7 +495,9 @@ export async function handleCodebaseRetrieval(
   validateLanguageWhitelist(include_languages);
   validateLanguageWhitelist(exclude_languages);
 
-  const normalizedRepoPath = normalizeRepoPath(repo_path);
+  const { checkEmbeddingEnv, checkRerankerEnv, isSupabaseMode } = await import('../../config.js');
+  const retrievalTarget = resolveRetrievalTarget(repo_path, isSupabaseMode());
+  const normalizedRepoPath = retrievalTarget.normalizedRepoPath;
 
   const responseMode = response_mode ?? 'overview';
   const rawTopN = Math.min(Math.max(raw_top_n ?? DEFAULT_RAW_TOP_N, 1), MAX_RAW_TOP_N);
@@ -483,15 +529,18 @@ export async function handleCodebaseRetrieval(
   );
 
   // 0. 检查必需的环境变量是否已配置（Embedding + Reranker 都是必需的）
-  const { checkEmbeddingEnv, checkRerankerEnv } = await import('../../config.js');
   const embeddingCheck = checkEmbeddingEnv();
   const rerankerCheck = checkRerankerEnv();
   const allMissingVars = [...embeddingCheck.missingVars, ...rerankerCheck.missingVars];
 
   if (allMissingVars.length > 0) {
     logger.warn({ missingVars: allMissingVars }, '环境变量未配置');
-    // 自动创建默认 .env 文件
-    await ensureDefaultEnvFile();
+    // 自动创建默认 .env 文件（Serverless 只读环境下静默跳过）
+    try {
+      await ensureDefaultEnvFile();
+    } catch {
+      // ignore read-only fs on serverless
+    }
     return formatEnvMissingResponse(allMissingVars);
   }
 
@@ -500,11 +549,13 @@ export async function handleCodebaseRetrieval(
   const { resetRerankerClient } = await import('../../api/reranker.js');
   resetRerankerClient();
 
-  // 1. 生成项目 ID（与 CLI 保持一致：路径 + 目录创建时间）
-  const projectId = generateProjectId(normalizedRepoPath);
+  // 1. 生成项目 ID（本地为路径哈希，云端逻辑仓库直接使用 project_id）
+  const projectId = retrievalTarget.projectId;
 
-  // 2. 确保代码库已索引（自动初始化 + 增量更新）
-  await ensureIndexed(normalizedRepoPath, projectId, onProgress);
+  // 2. 本地仓库确保已索引；云端逻辑 project_id 直接查询远端向量库
+  if (retrievalTarget.shouldEnsureLocalIndex) {
+    await ensureIndexed(normalizedRepoPath, projectId, onProgress);
+  }
 
   // 3. 查询分通道
   const channels = buildQueryChannels({
@@ -1058,25 +1109,31 @@ async function collectRawCodeBlocks(
   }
 
   const filePaths = Array.from(new Set(dedupedSeeds.map((seed) => seed.filePath)));
-  const db = initDb(projectId);
-
+  let contentMap = new Map<string, string>();
   try {
-    const contentMap = loadFileContents(db, filePaths);
+    const db = initDb(projectId);
+    try {
+      contentMap = loadFileContents(db, filePaths);
+    } finally {
+      db.close();
+    }
+  } catch {
+    // Serverless / 云端无本地 SQLite 文件缓存时，回退至 chunk display_code
+  }
 
-    const { getEmbeddingDimensions } = await import('../../config.js');
-    const { getVectorStore } = await import('../../vectorStore/index.js');
-    const vectorStore = await getVectorStore(projectId, getEmbeddingDimensions());
-    const chunksByFile = await vectorStore.getFilesChunks(filePaths);
+  const { getEmbeddingDimensions } = await import('../../config.js');
+  const { getVectorStore } = await import('../../vectorStore/index.js');
+  const vectorStore = await getVectorStore(projectId, getEmbeddingDimensions());
+  const chunksByFile = await vectorStore.getFilesChunks(filePaths);
 
-    const rawBlocks: RawCodeBlock[] = [];
-    const seenBlockKeys = new Set<string>();
+  const rawBlocks: RawCodeBlock[] = [];
+  const seenBlockKeys = new Set<string>();
 
-    for (const seed of dedupedSeeds) {
-      if (rawBlocks.length >= topN) break;
+  for (const seed of dedupedSeeds) {
+    if (rawBlocks.length >= topN) break;
 
-      const fileContent = contentMap.get(seed.filePath);
-      if (!fileContent) continue;
-
+    const fileContent = contentMap.get(seed.filePath);
+    if (fileContent) {
       const fileChunks = chunksByFile.get(seed.filePath) ?? [];
       const range = resolveRawRange(seed, fileChunks, fileContent.length);
       const text = fileContent.slice(range.start, range.end);
@@ -1097,12 +1154,32 @@ async function collectRawCodeBlocks(
         score: seed.score,
         source: seed.source,
       });
+      continue;
     }
 
-    return rawBlocks;
-  } finally {
-    db.close();
+    // 云端模式（无本地原文件缓存）：直接从向量库 chunk 的 display_code 提取原始代码块
+    const fallbackText = seed.record.display_code || '';
+    if (!fallbackText.trim()) continue;
+
+    const blockKey = `${seed.filePath}:chunk:${seed.chunkIndex}`;
+    if (seenBlockKeys.has(blockKey)) {
+      continue;
+    }
+    seenBlockKeys.add(blockKey);
+
+    const lineCount = Math.max(1, fallbackText.split('\n').length);
+    rawBlocks.push({
+      filePath: seed.filePath,
+      startLine: 1,
+      endLine: lineCount,
+      breadcrumb: seed.record.breadcrumb,
+      text: fallbackText,
+      score: seed.score,
+      source: seed.source,
+    });
   }
+
+  return rawBlocks;
 }
 
 function loadFileContents(db: ReturnType<typeof initDb>, filePaths: string[]): Map<string, string> {

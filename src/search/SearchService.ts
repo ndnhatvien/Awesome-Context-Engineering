@@ -182,7 +182,12 @@ export class SearchService {
     const dimensions = getEmbeddingDimensions();
     this.indexer = await getIndexer(this.projectId, dimensions);
     this.vectorStore = await getVectorStore(this.projectId, dimensions);
-    this.db = initDb(this.projectId);
+    try {
+      this.db = initDb(this.projectId);
+    } catch {
+      // Serverless / 云端环境下若无本地 SQLite 绑定，仍允许纯远端向量检索运行
+      this.db = null;
+    }
   }
 
   /**

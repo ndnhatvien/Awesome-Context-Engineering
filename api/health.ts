@@ -1,7 +1,13 @@
 import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
-import { isSupabaseMode } from '../src/config.js';
+import {
+  checkEmbeddingEnv,
+  checkRerankerEnv,
+  getBootstrapApiTokens,
+  isRateLimiterConfigured,
+  isSupabaseMode,
+} from '../src/config.js';
 
 let cachedHtml: string | null = null;
 
@@ -93,8 +99,16 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         status: 'ok',
         engine: 'ACE (Awesome Context Engineering)',
         version: '0.2.0',
+        mode: 'serverless',
         cloudReady: true,
         storage: isSupabaseMode() ? 'supabase' : 'local',
+        capabilities: {
+          supabase: isSupabaseMode(),
+          rateLimiter: isRateLimiterConfigured(),
+          bootstrapToken: getBootstrapApiTokens().length > 0,
+          embeddingsConfigured: checkEmbeddingEnv().isValid,
+          rerankerConfigured: checkRerankerEnv().isValid,
+        },
         timestamp: new Date().toISOString(),
       }),
     );

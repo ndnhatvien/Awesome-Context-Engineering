@@ -57,7 +57,11 @@ export class GraphExpander {
 
   async init(): Promise<void> {
     this.vectorStore = await getVectorStore(this.projectId, getEmbeddingDimensions());
-    this.db = initDb(this.projectId);
+    try {
+      this.db = initDb(this.projectId);
+    } catch {
+      this.db = null;
+    }
   }
 
   /**
@@ -67,7 +71,18 @@ export class GraphExpander {
   private loadFileIndex(): void {
     if (this.allFilePaths) return;
 
-    if (!this.db) this.db = initDb(this.projectId);
+    if (!this.db) {
+      try {
+        this.db = initDb(this.projectId);
+      } catch {
+        this.db = null;
+      }
+    }
+
+    if (!this.db) {
+      this.allFilePaths = new Set();
+      return;
+    }
 
     // 只查询 path 字段
     const rows = this.db.prepare('SELECT path FROM files').all() as { path: string }[];
@@ -102,7 +117,7 @@ export class GraphExpander {
    * 扩展 seed chunks
    */
   async expand(seeds: ScoredChunk[], queryTokens?: Set<string>): Promise<ExpandResult> {
-    if (!this.vectorStore || !this.db) {
+    if (!this.vectorStore) {
       await this.init();
     }
 

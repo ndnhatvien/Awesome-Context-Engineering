@@ -433,3 +433,385 @@ test('AdminAuth: HMAC session token 不包含明文密码且拒绝篡改或未�
   );
   assert.equal(verifySessionToken(futureToken, 'super-secret-pass'), false);
 });
+
+test('Vercel Cloud Auth: ACE_API_TOKEN bootstrap creates stateless HMAC token valid across cold serverless instances', async () => {
+  const prevBoot = process.env.ACE_API_TOKEN;
+  const prevSecret = process.env.ACE_TOKEN_SECRET;
+  const prevUser = process.env.ACE_API_TOKEN_USER_ID;
+
+  try {
+    process.env.ACE_API_TOKEN = 'ace_bootstrap_vercel_test_secret_12345';
+    process.env.ACE_TOKEN_SECRET = 'vercel_shared_hmac_signing_secret_67890';
+    process.env.ACE_API_TOKEN_USER_ID = 'developer';
+
+    // 1. Bootstrap token authenticates POST /api/tokens without prior SQLite state
+    const { req: createReq, res: createRes } = createMockReqRes({
+      method: 'POST',
+      url: '/api/tokens',
+      headers: { authorization: `Bearer ${process.env.ACE_API_TOKEN}` },
+      body: { description: 'Stateless Serverless Token', expiresInDays: 30 },
+    });
+    await tokensHandler(createReq, createRes);
+    assert.equal(createRes.statusCode, 201);
+    const issuedToken = createRes.json.token as string;
+    assert.ok(issuedToken.startsWith('ace_s1_'), `Expected stateless ace_s1_ token, got ${issuedToken}`);
+
+    // 2. Tampered signature must fail closed with 401
+    const tampered = `${issuedToken.slice(0, -2)}xx`;
+    const { req: badReq, res: badRes } = createMockReqRes({
+      method: 'POST',
+      url: '/api/mcp',
+      headers: { authorization: `Bearer ${tampered}` },
+      body: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+    });
+    await mcpHandler(badReq, badRes);
+    assert.equal(badRes.statusCode, 401);
+
+    // 3. Valid stateless token authenticates POST /api/mcp even after clearing local token DB/cache
+    const tokenModule = (await import('../../src/auth/tokenManager.js')) as {
+      __clearLocalTokensForTest?: () => void;
+    };
+    assert.equal(typeof tokenModule.__clearLocalTokensForTest, 'function');
+    tokenModule.__clearLocalTokensForTest?.();
+
+    const { req: mcpReq, res: mcpRes } = createMockReqRes({
+      method: 'POST',
+      url: '/api/mcp',
+      headers: { authorization: `Bearer ${issuedToken}` },
+      body: { jsonrpc: '2.0', id: 99, method: 'tools/list' },
+    });
+    await mcpHandler(mcpReq, mcpRes);
+    assert.equal(mcpRes.statusCode, 200);
+    assert.ok(Array.isArray(mcpRes.json.result?.tools));
+  } finally {
+    if (prevBoot === undefined) delete process.env.ACE_API_TOKEN;
+    else process.env.ACE_API_TOKEN = prevBoot;
+    if (prevSecret === undefined) delete process.env.ACE_TOKEN_SECRET;
+    else process.env.ACE_TOKEN_SECRET = prevSecret;
+    if (prevUser === undefined) delete process.env.ACE_API_TOKEN_USER_ID;
+    else process.env.ACE_API_TOKEN_USER_ID = prevUser;
+  }
+});
+
+test('Vercel Cloud Search: /agents/codebase-retrieval and -raw succeed in Supabase mode with logical repo_path="default"', async () => {
+  const prevSupaUrl = process.env.SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const prevMode = process.env.ACE_STORAGE_MODE;
+  const prevEmbKey = process.env.EMBEDDINGS_API_KEY;
+  const prevEmbUrl = process.env.EMBEDDINGS_BASE_URL;
+  const prevEmbModel = process.env.EMBEDDINGS_MODEL;
+  const prevEmbDim = process.env.EMBEDDINGS_DIMENSIONS;
+  const prevRerankKey = process.env.RERANK_API_KEY;
+  const prevRerankUrl = process.env.RERANK_BASE_URL;
+  const prevRerankModel = process.env.RERANK_MODEL;
+  const prevFetch = globalThis.fetch;
+
+  const mockChunkRow = {
+    chunk_id: 'src/auth.ts#h1#0',
+    project_id: 'default',
+    file_path: 'src/auth.ts',
+    file_hash: 'h1',
+    chunk_index: 0,
+    embedding: [0.1, 0.2, 0.3, 0.4],
+    display_code: 'export function verifyBearerToken(header: string): boolean {\n  return header.startsWith("Bearer ");\n}',
+    vector_text: 'verifyBearerToken authentication flow',
+    language: 'typescript',
+    breadcrumb: 'src/auth.ts > verifyBearerToken',
+    start_index: 0,
+    end_index: 101,
+    raw_start: 0,
+    raw_end: 101,
+    vec_start: 0,
+    vec_end: 101,
+    similarity: 0.94,
+  };
+
+  try {
+    process.env.SUPABASE_URL = 'https://cloud-test.supabase.co';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'supa-service-role-test-key';
+    process.env.ACE_STORAGE_MODE = 'supabase';
+    process.env.EMBEDDINGS_API_KEY = 'sk-test-emb';
+    process.env.EMBEDDINGS_BASE_URL = 'https://emb.test/v1/embeddings';
+    process.env.EMBEDDINGS_MODEL = 'test-emb-model';
+    process.env.EMBEDDINGS_DIMENSIONS = '4';
+    process.env.RERANK_API_KEY = 'sk-test-rerank';
+    process.env.RERANK_BASE_URL = 'https://rerank.test/v1/rerank';
+    process.env.RERANK_MODEL = 'test-rerank-model';
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith('https://redis.test/eval/')) {
+        return new Response(JSON.stringify({ result: [1, 60] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url === 'https://emb.test/v1/embeddings') {
+        return new Response(
+          JSON.stringify({
+            data: [{ index: 0, embedding: [0.1, 0.2, 0.3, 0.4] }],
+            usage: { total_tokens: 8 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === 'https://rerank.test/v1/rerank') {
+        return new Response(
+          JSON.stringify({
+            results: [{ index: 0, relevance_score: 0.96 }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('cloud-test.supabase.co/rest/v1/rpc/match_code_chunks')) {
+        return new Response(JSON.stringify([mockChunkRow]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('cloud-test.supabase.co/rest/v1/code_chunks')) {
+        return new Response(JSON.stringify([mockChunkRow]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', 'Content-Range': '0-0/1' },
+        });
+      }
+      return prevFetch(input, init);
+    }) as typeof fetch;
+
+    const authToken = createToken({ userId: 'cloud-search-user' }).token;
+
+    // 1. Overview / packed mode (/agents/codebase-retrieval)
+    const { req: overviewReq, res: overviewRes } = createMockReqRes({
+      method: 'POST',
+      url: '/agents/codebase-retrieval',
+      headers: { authorization: `Bearer ${authToken}` },
+      body: { information_request: 'Trace authentication flow', repo_path: 'default' },
+    });
+    await searchHandler(overviewReq, overviewRes);
+    assert.equal(overviewRes.statusCode, 200);
+    assert.notEqual(overviewRes.json.isError, true);
+    assert.ok(
+      String(overviewRes.json.content?.[0]?.text || '').includes('verifyBearerToken'),
+      `Expected packed Supabase snippet in response, got: ${JSON.stringify(overviewRes.json)}`,
+    );
+
+    // 2. Raw mode (/agents/codebase-retrieval-raw)
+    const { req: rawReq, res: rawRes } = createMockReqRes({
+      method: 'POST',
+      url: '/agents/codebase-retrieval-raw',
+      headers: { authorization: `Bearer ${authToken}` },
+      body: { information_request: 'Trace authentication flow', repo_path: 'default' },
+    });
+    await searchHandler(rawReq, rawRes);
+    assert.equal(rawRes.statusCode, 200);
+    assert.notEqual(rawRes.json.isError, true);
+    assert.ok(
+      String(rawRes.json.content?.[0]?.text || '').includes('verifyBearerToken'),
+      `Expected raw Supabase snippet in response, got: ${JSON.stringify(rawRes.json)}`,
+    );
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevSupaUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = prevSupaUrl;
+    if (prevSupaKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupaKey;
+    if (prevMode === undefined) delete process.env.ACE_STORAGE_MODE;
+    else process.env.ACE_STORAGE_MODE = prevMode;
+    if (prevEmbKey === undefined) delete process.env.EMBEDDINGS_API_KEY;
+    else process.env.EMBEDDINGS_API_KEY = prevEmbKey;
+    if (prevEmbUrl === undefined) delete process.env.EMBEDDINGS_BASE_URL;
+    else process.env.EMBEDDINGS_BASE_URL = prevEmbUrl;
+    if (prevEmbModel === undefined) delete process.env.EMBEDDINGS_MODEL;
+    else process.env.EMBEDDINGS_MODEL = prevEmbModel;
+    if (prevEmbDim === undefined) delete process.env.EMBEDDINGS_DIMENSIONS;
+    else process.env.EMBEDDINGS_DIMENSIONS = prevEmbDim;
+    if (prevRerankKey === undefined) delete process.env.RERANK_API_KEY;
+    else process.env.RERANK_API_KEY = prevRerankKey;
+    if (prevRerankUrl === undefined) delete process.env.RERANK_BASE_URL;
+    else process.env.RERANK_BASE_URL = prevRerankUrl;
+    if (prevRerankModel === undefined) delete process.env.RERANK_MODEL;
+    else process.env.RERANK_MODEL = prevRerankModel;
+  }
+});
+
+test('Vercel Dashboard Suite: public/index.html ENDPOINTS_TO_TEST executes 22/22 green against Serverless 200 + 501 fail-closed contract', async () => {
+  const html = fs.readFileSync(path.resolve('public/index.html'), 'utf8');
+  assert.equal(
+    html.includes('?token=ace_your_token_here'),
+    false,
+    'Dashboard must not document rejected query-string token auth',
+  );
+  const suiteMatch = html.match(/const\s+ENDPOINTS_TO_TEST\s*=\s*(\[[\s\S]*?\]);/);
+  assert.ok(suiteMatch, 'public/index.html must define ENDPOINTS_TO_TEST contract list');
+
+  const suite = JSON.parse(suiteMatch[1]) as Array<{
+    id: string;
+    method: string;
+    path: string;
+    expectedCloudStatus: number;
+    requiresAuth: boolean;
+  }>;
+  assert.equal(suite.length, 22);
+
+  // Verify every endpoint in ENDPOINTS_TO_TEST has matching DOM elements in public/index.html
+  for (const ep of suite) {
+    assert.ok(html.includes(`id="badge-${ep.id}"`), `Missing badge-${ep.id} in public/index.html`);
+    assert.ok(html.includes(`id="latency-${ep.id}"`), `Missing latency-${ep.id} in public/index.html`);
+    assert.ok(html.includes(`id="output-${ep.id}"`), `Missing output-${ep.id} in public/index.html`);
+  }
+
+  // Execute all 22 dashboard checks against the real serverless handlers
+  const prevSupaUrl = process.env.SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const prevMode = process.env.ACE_STORAGE_MODE;
+  const prevEmbKey = process.env.EMBEDDINGS_API_KEY;
+  const prevEmbUrl = process.env.EMBEDDINGS_BASE_URL;
+  const prevEmbModel = process.env.EMBEDDINGS_MODEL;
+  const prevEmbDim = process.env.EMBEDDINGS_DIMENSIONS;
+  const prevRerankKey = process.env.RERANK_API_KEY;
+  const prevRerankUrl = process.env.RERANK_BASE_URL;
+  const prevRerankModel = process.env.RERANK_MODEL;
+  const prevBoot = process.env.ACE_API_TOKEN;
+  const prevFetch = globalThis.fetch;
+
+  const mockChunkRow = {
+    chunk_id: 'src/index.ts#h1#0',
+    project_id: 'default',
+    file_path: 'src/index.ts',
+    file_hash: 'h1',
+    chunk_index: 0,
+    embedding: [0.2, 0.3, 0.4, 0.5],
+    display_code: 'export const ACE_ENGINE = "0.2.0";',
+    vector_text: 'ACE_ENGINE entry point',
+    language: 'typescript',
+    breadcrumb: 'src/index.ts > ACE_ENGINE',
+    start_index: 0,
+    end_index: 34,
+    raw_start: 0,
+    raw_end: 34,
+    vec_start: 0,
+    vec_end: 34,
+    similarity: 0.91,
+  };
+
+  try {
+    process.env.SUPABASE_URL = 'https://suite-test.supabase.co';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'suite-supa-key';
+    process.env.ACE_STORAGE_MODE = 'supabase';
+    process.env.EMBEDDINGS_API_KEY = 'sk-suite-emb';
+    process.env.EMBEDDINGS_BASE_URL = 'https://emb.test/v1/embeddings';
+    process.env.EMBEDDINGS_MODEL = 'suite-emb-model';
+    process.env.EMBEDDINGS_DIMENSIONS = '4';
+    process.env.RERANK_API_KEY = 'sk-suite-rerank';
+    process.env.RERANK_BASE_URL = 'https://rerank.test/v1/rerank';
+    process.env.RERANK_MODEL = 'suite-rerank-model';
+    process.env.ACE_API_TOKEN = 'ace_suite_bootstrap_token_secret';
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith('https://redis.test/eval/')) {
+        return new Response(JSON.stringify({ result: [1, 60] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url === 'https://emb.test/v1/embeddings') {
+        return new Response(
+          JSON.stringify({
+            data: [{ index: 0, embedding: [0.2, 0.3, 0.4, 0.5] }],
+            usage: { total_tokens: 6 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === 'https://rerank.test/v1/rerank') {
+        return new Response(
+          JSON.stringify({ results: [{ index: 0, relevance_score: 0.95 }] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('suite-test.supabase.co/rest/v1/rpc/match_code_chunks')) {
+        return new Response(JSON.stringify([mockChunkRow]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('suite-test.supabase.co/rest/v1/code_chunks')) {
+        return new Response(JSON.stringify([mockChunkRow]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', 'Content-Range': '0-0/1' },
+        });
+      }
+      return prevFetch(input, init);
+    }) as typeof fetch;
+
+    for (const ep of suite) {
+      let body: unknown;
+      if (ep.method === 'POST') {
+        if (ep.id === 'mcp-tools-list') {
+          body = { jsonrpc: '2.0', id: 1, method: 'tools/list' };
+        } else if (ep.id === 'api-search') {
+          body = { query: 'Trace authentication flow', repo_path: 'default' };
+        } else if (ep.id === 'codebase-retrieval' || ep.id === 'codebase-retrieval-raw') {
+          body = { information_request: 'Trace authentication flow', repo_path: 'default' };
+        } else {
+          body = {};
+        }
+      }
+
+      const { req, res } = createMockReqRes({
+        method: ep.method,
+        url: ep.path,
+        headers: { authorization: `Bearer ${process.env.ACE_API_TOKEN}` },
+        body,
+      });
+
+      if (ep.path === '/api/mcp') {
+        await mcpHandler(req, res);
+      } else if (ep.path === '/api/tokens') {
+        await tokensHandler(req, res);
+      } else if (
+        ep.path === '/api/search' ||
+        ep.path === '/agents/codebase-retrieval' ||
+        ep.path === '/agents/codebase-retrieval-raw'
+      ) {
+        await searchHandler(req, res);
+      } else {
+        await healthHandler(req, res);
+      }
+
+      assert.equal(
+        res.statusCode,
+        ep.expectedCloudStatus,
+        `Endpoint ${ep.id} (${ep.method} ${ep.path}) returned ${res.statusCode}, expected ${ep.expectedCloudStatus}`,
+      );
+      if (ep.expectedCloudStatus === 501) {
+        assert.equal(res.json.error, 'NOT_IMPLEMENTED');
+      }
+    }
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevSupaUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = prevSupaUrl;
+    if (prevSupaKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupaKey;
+    if (prevMode === undefined) delete process.env.ACE_STORAGE_MODE;
+    else process.env.ACE_STORAGE_MODE = prevMode;
+    if (prevEmbKey === undefined) delete process.env.EMBEDDINGS_API_KEY;
+    else process.env.EMBEDDINGS_API_KEY = prevEmbKey;
+    if (prevEmbUrl === undefined) delete process.env.EMBEDDINGS_BASE_URL;
+    else process.env.EMBEDDINGS_BASE_URL = prevEmbUrl;
+    if (prevEmbModel === undefined) delete process.env.EMBEDDINGS_MODEL;
+    else process.env.EMBEDDINGS_MODEL = prevEmbModel;
+    if (prevEmbDim === undefined) delete process.env.EMBEDDINGS_DIMENSIONS;
+    else process.env.EMBEDDINGS_DIMENSIONS = prevEmbDim;
+    if (prevRerankKey === undefined) delete process.env.RERANK_API_KEY;
+    else process.env.RERANK_API_KEY = prevRerankKey;
+    if (prevRerankUrl === undefined) delete process.env.RERANK_BASE_URL;
+    else process.env.RERANK_BASE_URL = prevRerankUrl;
+    if (prevRerankModel === undefined) delete process.env.RERANK_MODEL;
+    else process.env.RERANK_MODEL = prevRerankModel;
+    if (prevBoot === undefined) delete process.env.ACE_API_TOKEN;
+    else process.env.ACE_API_TOKEN = prevBoot;
+  }
+});

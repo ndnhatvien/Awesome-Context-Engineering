@@ -6,10 +6,15 @@
  * when native SQLite bindings are unavailable (e.g. Node 22 on Windows or serverless).
  */
 
-import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path, { dirname } from 'node:path';
 import Database from 'better-sqlite3';
+import {
+  getBootstrapApiTokens,
+  getBootstrapApiUserId,
+  getStatelessTokenSigningSecret,
+} from '../config.js';
 import { getDataBaseDir } from '../utils/paths.js';
 
 export interface Token {
@@ -126,6 +131,118 @@ function isSqliteUsable(): boolean {
   }
 }
 
+const STATELESS_TOKEN_PREFIX = 'ace_s1_';
+
+interface StatelessTokenPayload {
+  v: 1;
+  id: string;
+  u: string;
+  iat: number;
+  exp: number | null;
+}
+
+/**
+ * 基于共享密钥派生无状态 Token HMAC 密钥
+ */
+function deriveStatelessKey(secret: string): Buffer {
+  return createHmac('sha256', 'ace-stateless-token-v1').update(secret, 'utf8').digest();
+}
+
+/**
+ * 签发跨 Serverless 实例可校验的无状态 HMAC Token（格式：ace_s1_<payload>.<sig>）
+ */
+function signStatelessToken(payload: StatelessTokenPayload, secret: string): string {
+  const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sigB64 = createHmac('sha256', deriveStatelessKey(secret))
+    .update(payloadB64, 'utf8')
+    .digest('base64url');
+  return `${STATELESS_TOKEN_PREFIX}${payloadB64}.${sigB64}`;
+}
+
+/**
+ * 校验无状态 HMAC Token 签名与过期时间
+ */
+function verifyStatelessTokenSignature(
+  token: string,
+  secret: string,
+): { valid: boolean; userId?: string; tokenId?: string } {
+  if (!token.startsWith(STATELESS_TOKEN_PREFIX)) {
+    return { valid: false };
+  }
+  const raw = token.slice(STATELESS_TOKEN_PREFIX.length);
+  const dotIdx = raw.indexOf('.');
+  if (dotIdx <= 0 || dotIdx !== raw.lastIndexOf('.') || dotIdx >= raw.length - 1) {
+    return { valid: false };
+  }
+  const payloadB64 = raw.slice(0, dotIdx);
+  const providedSigB64 = raw.slice(dotIdx + 1);
+
+  const expectedSig = createHmac('sha256', deriveStatelessKey(secret))
+    .update(payloadB64, 'utf8')
+    .digest();
+  let providedSig: Buffer;
+  try {
+    providedSig = Buffer.from(providedSigB64, 'base64url');
+  } catch {
+    return { valid: false };
+  }
+
+  if (providedSig.length !== expectedSig.length || !timingSafeEqual(providedSig, expectedSig)) {
+    return { valid: false };
+  }
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(payloadB64, 'base64url').toString('utf8'),
+    ) as Partial<StatelessTokenPayload>;
+    if (
+      parsed.v !== 1 ||
+      typeof parsed.id !== 'string' ||
+      !/^[a-f0-9]{32}$/i.test(parsed.id) ||
+      typeof parsed.u !== 'string' ||
+      !parsed.u.trim()
+    ) {
+      return { valid: false };
+    }
+    if (typeof parsed.exp === 'number' && Date.now() > parsed.exp) {
+      return { valid: false };
+    }
+    return {
+      valid: true,
+      userId: parsed.u,
+      tokenId: parsed.id,
+    };
+  } catch {
+    return { valid: false };
+  }
+}
+
+/**
+ * 常量时间校验环境变量预置的 Bootstrap API Token
+ */
+function verifyBootstrapToken(tokenHashHex: string): {
+  valid: boolean;
+  userId?: string;
+  tokenId?: string;
+} {
+  const candidates = getBootstrapApiTokens();
+  if (candidates.length === 0) {
+    return { valid: false };
+  }
+  const providedBuf = Buffer.from(tokenHashHex, 'hex');
+  for (const candidate of candidates) {
+    const candidateBuf = Buffer.from(hashToken(candidate), 'hex');
+    if (providedBuf.length === candidateBuf.length && timingSafeEqual(providedBuf, candidateBuf)) {
+      return {
+        valid: true,
+        userId: getBootstrapApiUserId(),
+        tokenId: `boot_${tokenHashHex.slice(0, 27)}`,
+      };
+    }
+  }
+  return { valid: false };
+}
+
 /**
  * Generate a secure random token
  */
@@ -144,13 +261,25 @@ export function hashToken(token: string): string {
  * Create a new token
  */
 export function createToken(options: CreateTokenOptions): { token: string; id: string } {
-  const token = generateToken();
-  const tokenHash = hashToken(token);
   const id = randomBytes(16).toString('hex');
   const createdAt = Date.now();
   const expiresAt = options.expiresInDays
     ? createdAt + options.expiresInDays * 24 * 60 * 60 * 1000
     : null;
+  const signingSecret = getStatelessTokenSigningSecret();
+  const token = signingSecret
+    ? signStatelessToken(
+        {
+          v: 1,
+          id,
+          u: options.userId,
+          iat: createdAt,
+          exp: expiresAt,
+        },
+        signingSecret,
+      )
+    : generateToken();
+  const tokenHash = hashToken(token);
 
   if (isSqliteUsable()) {
     try {
@@ -190,6 +319,13 @@ export function createToken(options: CreateTokenOptions): { token: string; id: s
 export function verifyToken(token: string): { valid: boolean; userId?: string; tokenId?: string } {
   const tokenHash = hashToken(token);
 
+  // 1. 优先校验环境变量预置的 Bootstrap Token
+  const bootstrapAuth = verifyBootstrapToken(tokenHash);
+  if (bootstrapAuth.valid) {
+    return bootstrapAuth;
+  }
+
+  // 2. 查询本地存储（支持同实例吊销状态拦截）
   if (isSqliteUsable()) {
     try {
       const db = initTokensDb();
@@ -203,56 +339,85 @@ export function verifyToken(token: string): { valid: boolean; userId?: string; t
         | Pick<StoredToken, 'id' | 'user_id' | 'expires_at' | 'is_active'>
         | undefined;
 
-      if (!row) {
-        db.close();
-        return { valid: false };
-      }
+      if (row) {
+        if (!row.is_active) {
+          db.close();
+          return { valid: false };
+        }
 
-      if (!row.is_active) {
-        db.close();
-        return { valid: false };
-      }
+        if (row.expires_at && Date.now() > row.expires_at) {
+          db.close();
+          return { valid: false };
+        }
 
-      if (row.expires_at && Date.now() > row.expires_at) {
+        const updateStmt = db.prepare(`
+          UPDATE tokens SET last_used_at = ? WHERE id = ?
+        `);
+        updateStmt.run(Date.now(), row.id);
         db.close();
-        return { valid: false };
-      }
 
-      const updateStmt = db.prepare(`
-        UPDATE tokens SET last_used_at = ? WHERE id = ?
-      `);
-      updateStmt.run(Date.now(), row.id);
+        return {
+          valid: true,
+          userId: row.user_id,
+          tokenId: row.id,
+        };
+      }
       db.close();
-
-      return {
-        valid: true,
-        userId: row.user_id,
-        tokenId: row.id,
-      };
     } catch {
       sqliteAvailable = false;
     }
+  } else {
+    // Fallback verification
+    const tokens = readFallbackTokens();
+    const matched = tokens.find((t) => t.token_hash === tokenHash);
+    if (matched) {
+      if (matched.is_active !== 1) {
+        return { valid: false };
+      }
+      if (matched.expires_at && Date.now() > matched.expires_at) {
+        return { valid: false };
+      }
+      matched.last_used_at = Date.now();
+      writeFallbackTokens(tokens);
+      return {
+        valid: true,
+        userId: matched.user_id,
+        tokenId: matched.id,
+      };
+    }
   }
 
-  // Fallback verification
-  const tokens = readFallbackTokens();
-  const found = tokens.find((t) => t.token_hash === tokenHash && t.is_active === 1);
-  if (!found) {
-    return { valid: false };
+  // 3. 本地未命中时（如 Vercel Serverless 跨实例冷启动），校验无状态 HMAC 签名
+  const signingSecret = getStatelessTokenSigningSecret();
+  if (signingSecret && token.startsWith(STATELESS_TOKEN_PREFIX)) {
+    return verifyStatelessTokenSignature(token, signingSecret);
   }
 
-  if (found.expires_at && Date.now() > found.expires_at) {
-    return { valid: false };
+  return { valid: false };
+}
+
+/**
+ * 仅供测试模拟 Serverless 冷启动清空本地 Token 存储
+ */
+export function __clearLocalTokensForTest(): void {
+  memoryTokens.clear();
+  try {
+    const fallbackPath = getFallbackTokensPath();
+    if (existsSync(fallbackPath)) {
+      unlinkSync(fallbackPath);
+    }
+  } catch {
+    // ignore
   }
-
-  found.last_used_at = Date.now();
-  writeFallbackTokens(tokens);
-
-  return {
-    valid: true,
-    userId: found.user_id,
-    tokenId: found.id,
-  };
+  if (isSqliteUsable()) {
+    try {
+      const db = initTokensDb();
+      db.prepare('DELETE FROM tokens').run();
+      db.close();
+    } catch {
+      // ignore
+    }
+  }
 }
 
 /**

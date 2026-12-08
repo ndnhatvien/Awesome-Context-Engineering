@@ -3,15 +3,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { getHomeDir } from '../config.js';
+import { getDataBaseDir } from '../utils/paths.js';
 
-// Get the user data directory from paths
+// 获取用户数据库路径；在只读 HOME 环境（如 Vercel Serverless）下自动回退到可写数据目录
 function getUsersDbPath(): string {
   const home = getHomeDir();
-  const dbDir = path.join(home, '.ace');
-  if (!fs.existsSync(dbDir)) {
-    fs.mkdirSync(dbDir, { recursive: true });
+  if (home) {
+    const dbDir = path.join(home, '.ace');
+    try {
+      if (!fs.existsSync(dbDir)) {
+        fs.mkdirSync(dbDir, { recursive: true });
+      }
+      fs.accessSync(dbDir, fs.constants.W_OK);
+      return path.join(dbDir, 'ace_users.db');
+    } catch {
+      // 回退到可写的数据目录（如 /tmp/ace/data）
+    }
   }
-  return path.join(dbDir, 'ace_users.db');
+  return path.join(getDataBaseDir(), 'ace_users.db');
 }
 
 export interface User {

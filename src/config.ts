@@ -931,6 +931,65 @@ export function getSessionSecret(): string {
 }
 
 /**
+ * 获取环境变量预置的 Bootstrap API Token 列表（适用于 Vercel Serverless 冷启动免库鉴权）
+ */
+export function getBootstrapApiTokens(): string[] {
+  const merged = [
+    ...parseApiKeys(getRuntimeConfigValue('ACE_API_TOKENS')),
+    ...parseApiKeys(getRuntimeConfigValue('ACE_API_TOKEN')),
+    ...parseApiKeys(getRuntimeConfigValue('ACE_ADMIN_TOKEN')),
+  ];
+  return [...new Set(merged)];
+}
+
+/**
+ * 获取 Bootstrap API Token 对应的默认用户身份
+ */
+export function getBootstrapApiUserId(): string {
+  const configured = getRuntimeConfigValue('ACE_API_TOKEN_USER_ID')?.trim();
+  return configured || 'developer';
+}
+
+/**
+ * 获取跨 Serverless 实例共享的无状态 Token HMAC 签名密钥。
+ * 未配置任何持久化共享密钥时返回 null，回退至本地存储模式。
+ */
+export function getStatelessTokenSigningSecret(): string | null {
+  const candidates = [
+    getRuntimeConfigValue('ACE_TOKEN_SECRET'),
+    getRuntimeConfigValue('ACE_SESSION_SECRET'),
+    getRuntimeConfigValue('ACE_ADMIN_PASSWORD'),
+    getRuntimeConfigValue('ADMIN_PASSWORD'),
+    getBootstrapApiTokens()[0],
+    getSupabaseConfig()?.key,
+  ];
+  for (const candidate of candidates) {
+    const trimmed = candidate?.trim();
+    if (trimmed && trimmed !== DEFAULT_API_KEY_PLACEHOLDER) {
+      return trimmed;
+    }
+  }
+  return null;
+}
+
+/**
+ * 检查分布式限流器（Upstash Redis / Vercel KV）是否已配置
+ */
+export function isRateLimiterConfigured(): boolean {
+  const url =
+    getRuntimeConfigValue('UPSTASH_REDIS_REST_URL') || getRuntimeConfigValue('KV_REST_API_URL');
+  const token =
+    getRuntimeConfigValue('UPSTASH_REDIS_REST_TOKEN') || getRuntimeConfigValue('KV_REST_API_TOKEN');
+  if (!url || !token) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * 获取 Google OAuth 配置
  */
 export function getGoogleOAuthConfig(): { clientId: string; clientSecret: string } | null {
