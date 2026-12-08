@@ -553,6 +553,19 @@ This is application-level DNS pinning for the listed outbound clients. Network e
 Vercel responses receive `nosniff`, clickjacking protection, a restrictive referrer policy, a permissions policy, HSTS, and a minimal CSP (`frame-ancestors 'none'; object-src 'none'; base-uri 'self'`). API handlers also set `Cache-Control: no-store`. Cross-origin browser access is disabled by default; configure `ACE_CORS_ALLOWED_ORIGINS` as a comma-separated list of exact HTTPS origins (HTTP localhost is accepted for development). Wildcards and credentialed CORS are not supported. Direct non-browser API clients are unaffected by CORS.
 
 
+### Phase 3 — Security Verification & Continuous Assurance
+
+For the local checkout commands, verification sequence, current PR dependency, and merge order, see [Local Development Handoff](docs/LOCAL_HANDOFF_PHASE2_PHASE3.md).
+
+Phase 3 adds a documented STRIDE threat model, trust-boundary and asset inventory, repeatable adversarial verification plan, and incident response/recovery runbook. Run the focused security suite with `pnpm run test:security`; release candidates must also pass the full `pnpm test`, lint, type check, and build.
+
+- [Threat Model](docs/THREAT_MODEL.md)
+- [Security Testing & Evidence Plan](docs/SECURITY_TESTING.md)
+- [Incident Response & Recovery](docs/INCIDENT_RESPONSE.md)
+- [Security Operations](docs/SECURITY_OPERATIONS.md)
+
+Automated tests do not verify live Supabase RLS, production egress controls, Upstash multi-instance behavior, external checkpoint archival, or backup restoration. Those require a controlled staging/production verification record before release.
+
 ### Phase 2 — Production Security Operations
 
 Configure ACE_CORS_ALLOWED_ORIGINS as exact HTTPS origins (comma-separated); cross-origin browser access is disabled when unset. Configure ACE_ALLOWED_PROVIDER_HOSTS only for trusted custom provider or remote-agent hosts. Exact host entries do not permit subdomains; use an explicit wildcard entry only when the entire subdomain namespace is trusted. Upstash REST hosts under *.upstash.io and *.upstash.com are built in.

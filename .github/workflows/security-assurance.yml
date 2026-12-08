@@ -1,0 +1,43 @@
+name: Security Assurance
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: '41 4 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-assurance-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  adversarial-regression:
+    name: Adversarial security regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Focused security regression suite
+        run: pnpm run test:security
+      - name: Full regression suite
+        run: pnpm test
+      - name: Type check
+        run: pnpm tsc --noEmit
+      - name: Build
+        run: pnpm build
+      - name: Lint
+        run: pnpm biome check ./src --max-diagnostics=100

@@ -44,7 +44,8 @@
     "benchmark:offline": "tsx src/search/eval/runOfflineBenchmark.ts tests/benchmark/fixtures/sample-offline-benchmark.jsonl --k 1,3,5",
     "benchmark:repro": "tsx src/search/eval/runReproBenchmark.ts benchmarks/ace-self-benchmark.v1.json --k 1,3,5",
     "benchmark:tune": "tsx src/search/eval/runAutoTune.ts tests/benchmark/fixtures/sample-auto-tune-dataset.jsonl --target mrr --k 1,3,5 --top 3",
-    "test:security-audit:postgres": "tsx --test tests/integration/security-audit-postgres.test.ts"
+    "test:security-audit:postgres": "tsx --test tests/integration/security-audit-postgres.test.ts",
+    "test:security": "tsx tests/runtime/api-auth-hardening.test.ts && tsx tests/runtime/api-token-security.test.ts && tsx tests/runtime/mcp-auth-hardening.test.ts && tsx tests/runtime/security-audit.test.ts && tsx tests/runtime/security-audit-persistence.test.ts && tsx tests/runtime/security-audit-governance.test.ts && tsx tests/runtime/rate-limit.test.ts && tsx tests/runtime/url-safety.test.ts && tsx tests/runtime/request-boundary.test.ts && tsx tests/runtime/pinned-fetch.test.ts && tsx tests/runtime/http-security.test.ts && tsx tests/runtime/vercel-supabase.test.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.1",
