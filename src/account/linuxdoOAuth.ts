@@ -56,7 +56,9 @@ export function buildLinuxDoAuthorizationStart(params: {
   codeVerifier: string;
 } {
   const nonce = randomBytes(18).toString('base64url');
-  const { codeVerifier, codeChallenge } = generatePkcePair();
+  const usePkce = params.config.usePkce === true;
+  const pkce = usePkce ? generatePkcePair() : null;
+  const codeVerifier = pkce ? pkce.codeVerifier : '';
   const statePayload: LinuxDoOAuthCookieState = {
     nonce,
     codeVerifier,
@@ -73,8 +75,11 @@ export function buildLinuxDoAuthorizationStart(params: {
   authUrl.searchParams.set('response_type', 'code');
   authUrl.searchParams.set('scope', 'user');
   authUrl.searchParams.set('state', nonce);
-  authUrl.searchParams.set('code_challenge', codeChallenge);
-  authUrl.searchParams.set('code_challenge_method', 'S256');
+  // connect.linux.do 默认采用带 client_secret 的机密客户端授权码模式；仅在显式开启 LINUXDO_USE_PKCE=true 时附带 PKCE
+  if (pkce) {
+    authUrl.searchParams.set('code_challenge', pkce.codeChallenge);
+    authUrl.searchParams.set('code_challenge_method', 'S256');
+  }
 
   return {
     authorizationUrl: authUrl.toString(),
@@ -111,19 +116,14 @@ export async function exchangeLinuxDoCodeAndFetchUser(params: {
     form.set('code_verifier', params.codeVerifier);
   }
 
-  const basicCreds = Buffer.from(
-    `${params.config.clientId}:${params.config.clientSecret}`,
-    'utf8',
-  ).toString('base64');
-
-  const tokenRes = await fetchPinnedHttps(
+  // 默认使用标准 client_secret_post（避免同时携带 Basic 头与表单凭据触发 RFC 6749 §2.3 冲突），401 时自动回退 Basic
+  let tokenRes = await fetchPinnedHttps(
     params.config.tokenUrl,
     {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
         Accept: 'application/json',
-        Authorization: `Basic ${basicCreds}`,
       },
       body: form.toString(),
       signal: AbortSignal.timeout(15_000),
@@ -132,12 +132,47 @@ export async function exchangeLinuxDoCodeAndFetchUser(params: {
     { allowQuery: true },
   );
 
+  if (tokenRes.status === 401) {
+    const basicForm = new URLSearchParams();
+    basicForm.set('grant_type', 'authorization_code');
+    basicForm.set('code', params.code);
+    basicForm.set('redirect_uri', params.redirectUri);
+    if (params.codeVerifier) {
+      basicForm.set('code_verifier', params.codeVerifier);
+    }
+    const basicCreds = Buffer.from(
+      `${params.config.clientId}:${params.config.clientSecret}`,
+      'utf8',
+    ).toString('base64');
+    tokenRes = await fetchPinnedHttps(
+      params.config.tokenUrl,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Accept: 'application/json',
+          Authorization: `Basic ${basicCreds}`,
+        },
+        body: basicForm.toString(),
+        signal: AbortSignal.timeout(15_000),
+        redirect: 'error',
+      },
+      { allowQuery: true },
+    );
+  }
+
   if (!tokenRes.ok) {
     const detail = await tokenRes.text().catch(() => '');
     throw new Error(`LINUXDO_TOKEN_EXCHANGE_FAILED (${tokenRes.status}): ${detail.slice(0, 200)}`);
   }
 
-  const tokenJson = (await tokenRes.json()) as { access_token?: unknown };
+  const tokenText = await tokenRes.text();
+  let tokenJson: { access_token?: unknown };
+  try {
+    tokenJson = JSON.parse(tokenText) as { access_token?: unknown };
+  } catch {
+    tokenJson = Object.fromEntries(new URLSearchParams(tokenText));
+  }
   if (typeof tokenJson.access_token !== 'string' || !tokenJson.access_token.trim()) {
     throw new Error('LINUXDO_TOKEN_MISSING');
   }

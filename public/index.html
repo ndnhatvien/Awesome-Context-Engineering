@@ -43,19 +43,25 @@
           <span class="ml-2 text-xs px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 font-mono">v0.2.0</span>
         </div>
       </div>
-      <div class="flex items-center space-x-4">
+      <div class="flex items-center space-x-3">
         <div id="status-badge" class="flex items-center space-x-2 text-xs px-3 py-1.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
           <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
           <span id="status-text">Connecting...</span>
         </div>
-        <button onclick="switchTab('account')" id="header-account-btn" class="text-xs px-3 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 transition flex items-center space-x-1.5">
-          <i class="fa-solid fa-user-shield text-xs"></i>
-          <span id="header-account-label">Sign In / LINUX DO</span>
-        </button>
-        <button onclick="toggleConfigModal()" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition flex items-center space-x-1.5">
-          <i class="fa-solid fa-key text-xs"></i>
-          <span>BYOK Settings</span>
-        </button>
+        <div id="header-authed-controls" class="hidden items-center space-x-2.5">
+          <button onclick="switchTab(currentSignedInAccount ? 'account' : 'admin')" id="header-account-btn" class="text-xs px-3 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 transition flex items-center space-x-1.5">
+            <i class="fa-solid fa-user-shield text-xs"></i>
+            <span id="header-account-label">Account</span>
+          </button>
+          <button onclick="toggleConfigModal()" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition flex items-center space-x-1.5">
+            <i class="fa-solid fa-key text-xs"></i>
+            <span>BYOK</span>
+          </button>
+          <button onclick="signOutAllSessions()" class="text-xs px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition flex items-center space-x-1.5">
+            <i class="fa-solid fa-right-from-bracket text-xs"></i>
+            <span>Sign Out</span>
+          </button>
+        </div>
         <a href="https://github.com/ndnhatvien/Awesome-Context-Engineering" target="_blank" class="text-slate-400 hover:text-white transition">
           <i class="fa-brands fa-github text-xl"></i>
         </a>
@@ -63,78 +69,194 @@
     </div>
   </header>
 
-  <!-- Main Content -->
-  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-1 w-full space-y-8">
+  <!-- Auth Gate Screen (Shown when NOT signed in — hides entire workspace until authenticated) -->
+  <section id="auth-gate-screen" class="flex-1 flex items-center justify-center px-4 py-12">
+    <div class="w-full max-w-md space-y-5">
+      <div class="text-center space-y-1.5">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-xs font-medium">
+          <i class="fa-solid fa-shield-halved"></i>
+          <span>Authenticated Workspace</span>
+        </div>
+        <h1 class="text-2xl font-bold text-white tracking-tight">Sign in to ACE Engine</h1>
+        <p class="text-xs text-slate-400">Semantic Code Retrieval, MCP Streamable HTTP &amp; Quota Portal</p>
+      </div>
+
+      <div id="account-alert" class="hidden p-3.5 rounded-lg border text-xs font-medium"></div>
+
+      <!-- Pending Linux.do Invite Banner (shown when ?auth=need_invite) -->
+      <div id="linuxdo-pending-banner" class="hidden p-5 rounded-xl border border-amber-500/40 bg-amber-500/10 space-y-3">
+        <div class="text-sm font-semibold text-amber-300 flex items-center gap-2">
+          <i class="fa-solid fa-ticket"></i>
+          <span>Complete LINUX DO Registration (<span id="pending-linuxdo-username"></span>)</span>
+        </div>
+        <p class="text-xs text-slate-300">Invite-only registration is enabled. Paste your invite code from <code class="text-amber-300 font-mono">cdk.linux.do</code> below to activate your account.</p>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input type="text" id="pending-linuxdo-code" placeholder="ACE-XXXX-XXXX-XXXX"
+            class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono uppercase focus:outline-none focus:border-amber-400">
+          <button type="button" onclick="completeLinuxDoInvite()" class="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition">
+            Activate
+          </button>
+        </div>
+      </div>
+
+      <!-- Centered Unified Login / Register / Admin Card -->
+      <div id="account-guest-view" class="p-6 rounded-2xl border border-slate-800 bg-slate-900/70 shadow-2xl space-y-5">
+        <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
+          <div class="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 flex-1">
+            <button type="button" id="auth-mode-login-btn" onclick="setAuthFormMode('login')" class="py-1.5 px-2.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition">Sign In</button>
+            <button type="button" id="auth-mode-register-btn" onclick="setAuthFormMode('register')" class="py-1.5 px-2.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition">Register</button>
+            <button type="button" id="auth-mode-admin-btn" onclick="setAuthFormMode('admin')" class="py-1.5 px-2.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition">Admin</button>
+          </div>
+        </div>
+
+        <!-- User Sign In / Register Pane -->
+        <div id="user-auth-pane" class="space-y-4">
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="text-slate-400">Account Access</span>
+            <span id="auth-invite-badge" class="px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">Open Registration</span>
+          </div>
+
+          <form id="email-auth-form" onsubmit="submitEmailAuth(event)" class="space-y-3.5">
+            <div>
+              <label class="block text-xs font-medium text-slate-300 mb-1">Email Address</label>
+              <input type="text" id="auth-email-input" required placeholder="you@example.com"
+                class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-300 mb-1">Password</label>
+              <input type="password" id="auth-password-input" required minlength="6" placeholder="••••••••"
+                class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
+            </div>
+            <div id="auth-invite-field-wrap" class="hidden space-y-2">
+              <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">
+                  <span>Invite / Linux.do CDK Code</span>
+                  <span id="auth-invite-optional-hint" class="text-slate-500 ml-1">(Optional)</span>
+                </label>
+                <input type="text" id="auth-invite-input" placeholder="ACE-XXXX-XXXX-XXXX"
+                  class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3.5 py-2 text-sm text-white font-mono uppercase focus:outline-none focus:border-indigo-500">
+              </div>
+              <div class="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800/80 text-[11px] text-slate-400 flex items-center justify-between">
+                <span>Default Quota:</span>
+                <span class="text-slate-200 font-mono"><strong id="default-projects-text">5 Projects</strong> · <span id="default-tokens-text">5 Keys</span> · <span id="default-credits-text">1000 Credits</span></span>
+              </div>
+            </div>
+
+            <button type="submit" id="auth-submit-btn" class="w-full py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition shadow-lg shadow-indigo-600/20">
+              Sign In with Email
+            </button>
+          </form>
+
+          <div class="relative flex py-0.5 items-center">
+            <div class="flex-grow border-t border-slate-800"></div>
+            <span class="flex-shrink mx-3 text-[11px] uppercase text-slate-500 font-semibold">Or</span>
+            <div class="flex-grow border-t border-slate-800"></div>
+          </div>
+
+          <button type="button" id="btn-linuxdo-oauth" onclick="startLinuxDoOAuth('login')"
+            class="w-full py-2.5 px-4 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-sm font-semibold transition flex items-center justify-center gap-2">
+            <i class="fa-brands fa-linux text-amber-400 text-base"></i>
+            <span>Continue with LINUX DO</span>
+          </button>
+          <p id="linuxdo-oauth-hint" class="text-[11px] text-slate-500 text-center">OAuth2 via <code class="text-slate-400">connect.linux.do</code> · Redeem codes from <code class="text-slate-400">cdk.linux.do</code></p>
+        </div>
+
+        <!-- Direct System Admin Login Pane -->
+        <div id="admin-auth-pane" class="hidden space-y-4">
+          <div class="p-3 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-xs text-slate-300 space-y-1">
+            <div class="font-semibold text-indigo-300 flex items-center gap-1.5">
+              <i class="fa-solid fa-user-gear"></i>
+              <span>System Administrator Login</span>
+            </div>
+            <p class="text-[11px] text-slate-400">Enter <code class="text-indigo-300 font-mono">ACE_ADMIN_PASSWORD</code> configured in Vercel / server <code class="text-slate-300">.env</code> to manage user project quotas and issue <code class="text-amber-300 font-mono">cdk.linux.do</code> batches.</p>
+          </div>
+          <form onsubmit="submitGateAdminLogin(event)" class="space-y-3.5">
+            <div>
+              <label class="block text-xs font-medium text-slate-300 mb-1">Admin Password (<code class="text-indigo-300 font-mono">ACE_ADMIN_PASSWORD</code>)</label>
+              <input type="password" id="gate-admin-password-input" required placeholder="Enter ACE_ADMIN_PASSWORD"
+                class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
+            </div>
+            <button type="submit" class="w-full py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition shadow-lg shadow-indigo-600/20">
+              Sign In to Admin Console
+            </button>
+          </form>
+          <p class="text-[11px] text-slate-500 text-center">Tip: You can also promote any Email/Linux.do account to <code class="text-slate-300">admin</code> role (or set <code class="text-slate-300">ACE_ADMIN_EMAIL</code>) to access Admin tools via normal login.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Workspace (Hidden until User or Admin is authenticated!) -->
+  <main id="dashboard-workspace" class="hidden max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-1 w-full space-y-6">
     
-    <!-- Hero / Metrics Overview -->
-    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-      <div class="p-5 rounded-xl border border-slate-800 bg-slate-900/40">
-        <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Engine Status</div>
-        <div class="mt-2 text-2xl font-bold text-white flex items-center gap-2">
+    <!-- Compact Metrics Overview -->
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div class="p-4 rounded-xl border border-slate-800 bg-slate-900/40">
+        <div class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Engine Status</div>
+        <div class="mt-1 text-lg font-bold text-white flex items-center gap-2">
           <span>Operational</span>
-          <i class="fa-solid fa-circle-check text-emerald-400 text-lg"></i>
+          <i class="fa-solid fa-circle-check text-emerald-400 text-sm"></i>
         </div>
-        <div id="meta-cloud-ready" class="mt-1 text-xs text-slate-500">Cloud Ready: Yes</div>
+        <div id="meta-cloud-ready" class="mt-0.5 text-[11px] text-slate-500">Cloud Ready: Yes</div>
       </div>
 
-      <div class="p-5 rounded-xl border border-slate-800 bg-slate-900/40">
-        <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Storage Engine</div>
-        <div id="meta-storage" class="mt-2 text-2xl font-bold text-indigo-400 flex items-center gap-2">
+      <div class="p-4 rounded-xl border border-slate-800 bg-slate-900/40">
+        <div class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Storage Engine</div>
+        <div id="meta-storage" class="mt-1 text-lg font-bold text-indigo-400 flex items-center gap-2">
           <span>Supabase</span>
-          <i class="fa-solid fa-database text-indigo-400 text-lg"></i>
+          <i class="fa-solid fa-database text-indigo-400 text-sm"></i>
         </div>
-        <div class="mt-1 text-xs text-slate-500">PostgreSQL 15+ & pgvector</div>
+        <div class="mt-0.5 text-[11px] text-slate-500">PostgreSQL 15+ &amp; pgvector</div>
       </div>
 
-      <div class="p-5 rounded-xl border border-slate-800 bg-slate-900/40">
-        <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">MCP Protocol</div>
-        <div class="mt-2 text-2xl font-bold text-white">Streamable HTTP</div>
-        <div class="mt-1 text-xs text-slate-500">Zero-timeout heartbeat support</div>
+      <div class="p-4 rounded-xl border border-slate-800 bg-slate-900/40">
+        <div class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">MCP Protocol</div>
+        <div class="mt-1 text-lg font-bold text-white">Streamable HTTP</div>
+        <div class="mt-0.5 text-[11px] text-slate-500">Zero-timeout heartbeat</div>
       </div>
 
-      <div class="p-5 rounded-xl border border-slate-800 bg-slate-900/40">
-        <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Available Tools</div>
-        <div id="meta-tools-count" class="mt-2 text-2xl font-bold text-white">6 Tools</div>
-        <div class="mt-1 text-xs text-slate-500">Retrieval, Expand, Impact, Memory, Tasks, Commit</div>
+      <div class="p-4 rounded-xl border border-slate-800 bg-slate-900/40">
+        <div class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Available Tools</div>
+        <div id="meta-tools-count" class="mt-1 text-lg font-bold text-white">6 Tools</div>
+        <div class="mt-0.5 text-[11px] text-slate-500">Retrieval, Impact, Memory, Tasks</div>
       </div>
     </div>
 
-    <!-- Playground & Config Tabs -->
+    <!-- Focused Workspace Tabs -->
     <div class="border border-slate-800 rounded-xl bg-slate-900/30 overflow-hidden shadow-2xl">
-      <!-- Tabs -->
       <div class="flex flex-wrap border-b border-slate-800 bg-slate-900/60 px-4">
-        <button onclick="switchTab('playground')" id="tab-btn-playground" class="px-4 py-3 text-sm font-medium border-b-2 border-indigo-500 text-white flex items-center gap-2">
-          <i class="fa-solid fa-magnifying-glass text-indigo-400"></i>
-          <span>Retrieval Playground</span>
+        <button onclick="switchTab('account')" id="tab-btn-account" class="px-4 py-3 text-sm font-medium border-b-2 border-indigo-500 text-white flex items-center gap-2">
+          <i class="fa-solid fa-id-badge text-indigo-400"></i>
+          <span>My Quotas &amp; Keys</span>
         </button>
-        <button onclick="switchTab('account')" id="tab-btn-account" class="px-4 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2">
-          <i class="fa-solid fa-id-badge text-slate-400"></i>
-          <span>Account &amp; CDK</span>
+        <button onclick="switchTab('playground')" id="tab-btn-playground" class="px-4 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2">
+          <i class="fa-solid fa-magnifying-glass text-slate-400"></i>
+          <span>Playground</span>
         </button>
         <button onclick="switchTab('mcp-config')" id="tab-btn-mcp-config" class="px-4 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2">
           <i class="fa-solid fa-plug text-slate-400"></i>
-          <span>MCP Client Setup</span>
+          <span>MCP Setup</span>
         </button>
-        <button onclick="switchTab('tokens')" id="tab-btn-tokens" class="px-4 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2">
+        <button onclick="switchTab('tokens')" id="tab-btn-tokens" class="hidden px-4 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2">
           <i class="fa-solid fa-key text-slate-400"></i>
           <span>API Tokens</span>
         </button>
         <button onclick="switchTab('endpoints')" id="tab-btn-endpoints" class="px-4 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2">
           <i class="fa-solid fa-vial-circle-check text-slate-400"></i>
-          <span>Endpoint Tester</span>
+          <span>Diagnostics</span>
         </button>
         <button onclick="switchTab('docs')" id="tab-btn-docs" class="px-4 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2">
           <i class="fa-solid fa-book text-slate-400"></i>
-          <span>API Reference</span>
+          <span>API Docs</span>
         </button>
-        <button onclick="switchTab('admin')" id="tab-btn-admin" class="px-4 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2">
+        <button onclick="switchTab('admin')" id="tab-btn-admin" class="hidden px-4 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2">
           <i class="fa-solid fa-sliders text-slate-400"></i>
           <span>Admin Quotas</span>
         </button>
       </div>
 
       <!-- Tab 1: Retrieval Playground -->
-      <div id="tab-playground" class="p-6 space-y-6">
+      <div id="tab-playground" class="hidden p-6 space-y-6">
         <div class="max-w-3xl space-y-4">
           <div>
             <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">Semantic Information Request</label>
@@ -1140,96 +1262,14 @@
       </div>
 
       <!-- Tab 6: Account, Linux.do OAuth & CDK Redemption Portal -->
-      <div id="tab-account" class="hidden p-6 space-y-6">
-        <div id="account-alert" class="hidden p-3.5 rounded-lg border text-xs font-medium"></div>
-
-        <!-- Pending Linux.do Invite Banner (shown when ?auth=need_invite) -->
-        <div id="linuxdo-pending-banner" class="hidden p-5 rounded-xl border border-amber-500/40 bg-amber-500/10 space-y-3">
-          <div class="text-sm font-semibold text-amber-300 flex items-center gap-2">
-            <i class="fa-solid fa-ticket"></i>
-            <span>Complete LINUX DO Registration (<span id="pending-linuxdo-username"></span>)</span>
+      <div id="tab-account" class="p-6 space-y-6">
+        <div id="workspace-account-alert" class="hidden p-3.5 rounded-lg border text-xs font-medium"></div>
+        <div id="admin-only-account-notice" class="hidden p-5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 text-xs text-slate-300 flex items-center justify-between">
+          <div>
+            <strong class="text-white">Signed in via System Admin Password (<code class="font-mono text-indigo-300">ACE_ADMIN_PASSWORD</code>)</strong>
+            <p class="text-slate-400 mt-0.5">Manage all user project/token quotas and generate Linux.do CDK batches in the <strong>Admin Quotas</strong> tab.</p>
           </div>
-          <p class="text-xs text-slate-300">Invite-only registration is enabled. Paste your invite code from <code class="text-amber-300 font-mono">cdk.linux.do</code> below to activate your account.</p>
-          <div class="flex flex-col sm:flex-row gap-2 max-w-lg">
-            <input type="text" id="pending-linuxdo-code" placeholder="ACE-XXXX-XXXX-XXXX"
-              class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono uppercase focus:outline-none focus:border-amber-400">
-            <button type="button" onclick="completeLinuxDoInvite()" class="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition">
-              Activate Account
-            </button>
-          </div>
-        </div>
-
-        <!-- Guest Sign In / Register View -->
-        <div id="account-guest-view" class="grid grid-cols-1 lg:grid-cols-5 gap-6">
-          <div class="lg:col-span-3 p-6 rounded-xl border border-slate-800 bg-slate-950 space-y-5">
-            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div class="flex gap-2">
-                <button type="button" id="auth-mode-login-btn" onclick="setAuthFormMode('login')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition">Sign In</button>
-                <button type="button" id="auth-mode-register-btn" onclick="setAuthFormMode('register')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-slate-400 hover:text-white transition">Create Account</button>
-              </div>
-              <span id="auth-invite-badge" class="text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">Open Registration</span>
-            </div>
-
-            <form id="email-auth-form" onsubmit="submitEmailAuth(event)" class="space-y-4">
-              <div>
-                <label class="block text-xs font-medium text-slate-300 mb-1">Email Address</label>
-                <input type="email" id="auth-email-input" required placeholder="you@example.com"
-                  class="w-full bg-slate-900 border border-slate-800 rounded-lg px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
-              </div>
-              <div>
-                <label class="block text-xs font-medium text-slate-300 mb-1">Password (min 8 chars)</label>
-                <input type="password" id="auth-password-input" required minlength="8" placeholder="••••••••"
-                  class="w-full bg-slate-900 border border-slate-800 rounded-lg px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
-              </div>
-              <div id="auth-invite-field-wrap" class="hidden">
-                <label class="block text-xs font-medium text-slate-300 mb-1">
-                  <span>Invite / Linux.do CDK Code</span>
-                  <span id="auth-invite-optional-hint" class="text-slate-500 ml-1">(Optional bonus quota)</span>
-                </label>
-                <input type="text" id="auth-invite-input" placeholder="ACE-XXXX-XXXX-XXXX"
-                  class="w-full bg-slate-900 border border-slate-800 rounded-lg px-3.5 py-2 text-sm text-white font-mono uppercase focus:outline-none focus:border-indigo-500">
-              </div>
-
-              <button type="submit" id="auth-submit-btn" class="w-full py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition shadow-lg shadow-indigo-600/20">
-                Sign In with Email
-              </button>
-            </form>
-
-            <div class="relative flex py-1 items-center">
-              <div class="flex-grow border-t border-slate-800"></div>
-              <span class="flex-shrink mx-3 text-[11px] uppercase text-slate-500 font-semibold">Or Community OAuth2</span>
-              <div class="flex-grow border-t border-slate-800"></div>
-            </div>
-
-            <button type="button" id="btn-linuxdo-oauth" onclick="startLinuxDoOAuth('login')"
-              class="w-full py-2.5 px-4 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-sm font-semibold transition flex items-center justify-center gap-2">
-              <i class="fa-brands fa-linux text-amber-400 text-base"></i>
-              <span>Continue with LINUX DO (connect.linux.do)</span>
-            </button>
-            <p id="linuxdo-oauth-hint" class="text-[11px] text-slate-500 text-center">Supports Linux.do Trust Level (TL0–TL4) verification for <code class="text-slate-400">cdk.linux.do</code> drops.</p>
-          </div>
-
-          <div class="lg:col-span-2 p-6 rounded-xl border border-slate-800 bg-slate-950 space-y-4">
-            <h4 class="text-xs font-semibold uppercase text-indigo-400 tracking-wider">Default Account Allocation</h4>
-            <ul class="space-y-3 text-xs text-slate-300">
-              <li class="flex items-start gap-2.5">
-                <i class="fa-solid fa-folder-tree text-emerald-400 mt-0.5"></i>
-                <div><strong class="text-white" id="default-projects-text">5 Isolated Projects</strong> — Dedicated per-account vector &amp; memory namespace.</div>
-              </li>
-              <li class="flex items-start gap-2.5">
-                <i class="fa-solid fa-key text-indigo-400 mt-0.5"></i>
-                <div><strong class="text-white" id="default-tokens-text">5 Active API Keys</strong> — Connect Cursor, Claude Code, Codex, and Windsurf simultaneously.</div>
-              </li>
-              <li class="flex items-start gap-2.5">
-                <i class="fa-solid fa-bolt text-amber-400 mt-0.5"></i>
-                <div><strong class="text-white" id="default-credits-text">1,000 Query Credits</strong> — Server-backed hybrid retrieval; BYOK requests consume <strong>0</strong> credits.</div>
-              </li>
-              <li class="flex items-start gap-2.5">
-                <i class="fa-solid fa-gift text-purple-400 mt-0.5"></i>
-                <div><strong class="text-white">Linux.do CDK Top-Ups</strong> — Claim codes on <code class="text-purple-300 font-mono">cdk.linux.do</code> to unlock additional projects &amp; credits.</div>
-              </li>
-            </ul>
-          </div>
+          <button type="button" onclick="switchTab('admin')" class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold transition shrink-0">Open Admin Quotas</button>
         </div>
 
         <!-- Authenticated User Portal -->
@@ -1695,26 +1735,25 @@
       }
     }
 
-    // Tab Switching
+    // Tab Switching (preserves hidden state on role-restricted or deprecated tabs)
     function switchTab(tab) {
       ['playground', 'account', 'mcp-config', 'tokens', 'endpoints', 'docs', 'admin'].forEach(t => {
         const el = document.getElementById(`tab-${t}`);
         if (el) el.classList.toggle('hidden', t !== tab);
         const btn = document.getElementById(`tab-btn-${t}`);
         if (btn) {
+          const keepHidden = btn.classList.contains('hidden');
           if (t === tab) {
-            btn.className = 'px-4 py-3 text-sm font-medium border-b-2 border-indigo-500 text-white flex items-center gap-2';
+            btn.className = (keepHidden ? 'hidden ' : '') + 'px-4 py-3 text-sm font-medium border-b-2 border-indigo-500 text-white flex items-center gap-2';
             btn.querySelector('i').className = btn.querySelector('i').className.replace('text-slate-400', 'text-indigo-400');
           } else {
-            btn.className = 'px-4 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2';
+            btn.className = (keepHidden ? 'hidden ' : '') + 'px-4 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2';
             btn.querySelector('i').className = btn.querySelector('i').className.replace('text-indigo-400', 'text-slate-400');
           }
         }
       });
       if (tab === 'tokens') {
         refreshTokensList();
-      } else if (tab === 'account') {
-        refreshAccountPortal();
       } else if (tab === 'admin') {
         loadAdminConsole();
       }
@@ -2467,6 +2506,7 @@
       defaults: { maxProjects: 5, maxApiTokens: 5, queryCredits: 1000 }
     };
     let currentSignedInAccount = null;
+    let isAdminSessionActive = false;
 
     function escHtml(val) {
       return String(val == null ? '' : val)
@@ -2478,31 +2518,77 @@
     }
 
     function showBanner(elId, msg, isError) {
-      const el = document.getElementById(elId);
-      if (!el) return;
-      if (!msg) {
-        el.classList.add('hidden');
-        return;
+      const targetIds = elId === 'account-alert' ? ['account-alert', 'workspace-account-alert'] : [elId];
+      targetIds.forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (!msg) {
+          el.classList.add('hidden');
+          return;
+        }
+        el.className = isError
+          ? 'p-3.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs font-medium'
+          : 'p-3.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-xs font-medium';
+        el.textContent = msg;
+        el.classList.remove('hidden');
+      });
+    }
+
+    function syncAuthWorkspaceVisibility() {
+      const isAuthed = Boolean(currentSignedInAccount) || isAdminSessionActive;
+      const isAdmin = isAdminSessionActive || (currentSignedInAccount && currentSignedInAccount.role === 'admin');
+      const gate = document.getElementById('auth-gate-screen');
+      const workspace = document.getElementById('dashboard-workspace');
+      const headerControls = document.getElementById('header-authed-controls');
+      const adminTabBtn = document.getElementById('tab-btn-admin');
+      const adminOnlyNotice = document.getElementById('admin-only-account-notice');
+
+      if (gate) gate.classList.toggle('hidden', isAuthed);
+      if (workspace) workspace.classList.toggle('hidden', !isAuthed);
+      if (headerControls) {
+        headerControls.classList.toggle('hidden', !isAuthed);
+        headerControls.classList.toggle('flex', isAuthed);
       }
-      el.className = isError
-        ? 'p-3.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs font-medium'
-        : 'p-3.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-xs font-medium';
-      el.textContent = msg;
-      el.classList.remove('hidden');
+      if (adminTabBtn) {
+        adminTabBtn.classList.toggle('hidden', !isAdmin);
+      }
+      if (adminOnlyNotice) {
+        adminOnlyNotice.classList.toggle('hidden', !(isAdminSessionActive && !currentSignedInAccount));
+      }
+      if (isAdminSessionActive && !currentSignedInAccount) {
+        const lbl = document.getElementById('header-account-label');
+        if (lbl) lbl.textContent = 'System Admin';
+      }
     }
 
     function setAuthFormMode(mode) {
       currentAuthMode = mode;
       const loginBtn = document.getElementById('auth-mode-login-btn');
       const regBtn = document.getElementById('auth-mode-register-btn');
+      const admBtn = document.getElementById('auth-mode-admin-btn');
+      const userPane = document.getElementById('user-auth-pane');
+      const adminPane = document.getElementById('admin-auth-pane');
       const submitBtn = document.getElementById('auth-submit-btn');
       const inviteWrap = document.getElementById('auth-invite-field-wrap');
       const optHint = document.getElementById('auth-invite-optional-hint');
       const inviteInput = document.getElementById('auth-invite-input');
 
+      const activeCls = 'py-1.5 px-2.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition';
+      const idleCls = 'py-1.5 px-2.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition';
+      if (loginBtn) loginBtn.className = mode === 'login' ? activeCls : idleCls;
+      if (regBtn) regBtn.className = mode === 'register' ? activeCls : idleCls;
+      if (admBtn) admBtn.className = mode === 'admin' ? activeCls : idleCls;
+
+      if (mode === 'admin') {
+        userPane?.classList.add('hidden');
+        adminPane?.classList.remove('hidden');
+        return;
+      }
+
+      userPane?.classList.remove('hidden');
+      adminPane?.classList.add('hidden');
+
       if (mode === 'register') {
-        loginBtn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-slate-400 hover:text-white transition';
-        regBtn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition';
         submitBtn.textContent = 'Create Account';
         inviteWrap.classList.remove('hidden');
         if (authProvidersMeta.inviteRequired) {
@@ -2513,8 +2599,6 @@
           inviteInput.required = false;
         }
       } else {
-        loginBtn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition';
-        regBtn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-slate-400 hover:text-white transition';
         submitBtn.textContent = 'Sign In with Email';
         inviteWrap.classList.add('hidden');
         inviteInput.required = false;
@@ -2543,9 +2627,9 @@
         const dp = document.getElementById('default-projects-text');
         const dt = document.getElementById('default-tokens-text');
         const dc = document.getElementById('default-credits-text');
-        if (dp) dp.textContent = `${defs.maxProjects === -1 ? 'Unlimited' : (defs.maxProjects ?? 5)} Isolated Projects`;
-        if (dt) dt.textContent = `${defs.maxApiTokens === -1 ? 'Unlimited' : (defs.maxApiTokens ?? 5)} Active API Keys`;
-        if (dc) dc.textContent = `${defs.queryCredits === -1 ? 'Unlimited' : (defs.queryCredits ?? 1000)} Query Credits`;
+        if (dp) dp.textContent = `${defs.maxProjects === -1 ? 'Unlimited' : (defs.maxProjects ?? 5)} Projects`;
+        if (dt) dt.textContent = `${defs.maxApiTokens === -1 ? 'Unlimited' : (defs.maxApiTokens ?? 5)} Keys`;
+        if (dc) dc.textContent = `${defs.queryCredits === -1 ? 'Unlimited' : (defs.queryCredits ?? 1000)} Credits`;
 
         const ldHint = document.getElementById('linuxdo-oauth-hint');
         if (ldHint && !authProvidersMeta.linuxdoEnabled) {
@@ -2603,11 +2687,55 @@
       }
     }
 
+    async function submitGateAdminLogin(event) {
+      event.preventDefault();
+      const input = document.getElementById('gate-admin-password-input');
+      const pw = input ? input.value : '';
+      try {
+        const res = await fetch('/api/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: pw }),
+        });
+        if (!res.ok) {
+          showBanner('account-alert', 'Invalid ACE_ADMIN_PASSWORD. Check ACE_ADMIN_PASSWORD in your environment variables.', true);
+          return;
+        }
+        if (input) input.value = '';
+        isAdminSessionActive = true;
+        showBanner('account-alert', '', false);
+        syncAuthWorkspaceVisibility();
+        switchTab('admin');
+      } catch (err) {
+        showBanner('account-alert', err.message || 'Admin login request failed', true);
+      }
+    }
+
     async function submitEmailAuth(event) {
       event.preventDefault();
       const email = document.getElementById('auth-email-input').value.trim();
       const password = document.getElementById('auth-password-input').value;
       const inviteCode = document.getElementById('auth-invite-input').value.trim();
+
+      // Shortcut: entering "admin" without @ in Sign In delegates directly to Admin password login
+      if (currentAuthMode === 'login' && email.toLowerCase() === 'admin') {
+        const admRes = await fetch('/api/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password }),
+        });
+        if (!admRes.ok) {
+          showBanner('account-alert', 'Invalid ACE_ADMIN_PASSWORD.', true);
+          return;
+        }
+        document.getElementById('auth-password-input').value = '';
+        isAdminSessionActive = true;
+        showBanner('account-alert', '', false);
+        syncAuthWorkspaceVisibility();
+        switchTab('admin');
+        return;
+      }
+
       const endpoint = currentAuthMode === 'register' ? '/api/auth/register' : '/api/auth/login';
       try {
         const res = await fetch(endpoint, {
@@ -2620,41 +2748,61 @@
           showBanner('account-alert', data.message || data.error || 'Authentication failed', true);
           return;
         }
-        showBanner('account-alert', currentAuthMode === 'register' ? 'Account created! Default 5-project quota active.' : 'Signed in successfully.', false);
+        showBanner('account-alert', currentAuthMode === 'register' ? 'Account created! Default 5-project quota active.' : '', false);
         document.getElementById('auth-password-input').value = '';
         await refreshAccountPortal();
+        switchTab('account');
       } catch (err) {
         showBanner('account-alert', err.message || 'Request failed', true);
       }
     }
 
-    async function logoutAccount() {
-      await fetch('/api/auth/logout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: '{}',
-      }).catch(() => {});
+    async function signOutAllSessions() {
+      await Promise.all([
+        fetch('/api/auth/logout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+        }).catch(() => {}),
+        fetch('/api/admin/logout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+        }).catch(() => {}),
+      ]);
       currentSignedInAccount = null;
-      await refreshAccountPortal();
+      isAdminSessionActive = false;
+      document.getElementById('account-authed-view')?.classList.add('hidden');
+      syncAuthWorkspaceVisibility();
+    }
+
+    async function logoutAccount() {
+      await signOutAllSessions();
     }
 
     async function refreshAccountPortal() {
       await loadAuthProviders();
       try {
-        const res = await fetch('/api/auth/me');
-        if (!res.ok) {
+        const [meRes, admRes] = await Promise.all([
+          fetch('/api/auth/me'),
+          fetch('/api/admin/overview'),
+        ]);
+        isAdminSessionActive = admRes.ok;
+
+        if (!meRes.ok) {
           currentSignedInAccount = null;
-          document.getElementById('account-guest-view')?.classList.remove('hidden');
           document.getElementById('account-authed-view')?.classList.add('hidden');
-          const lbl = document.getElementById('header-account-label');
-          if (lbl) lbl.textContent = 'Sign In / LINUX DO';
+          syncAuthWorkspaceVisibility();
+          if (isAdminSessionActive) {
+            switchTab('admin');
+          }
           return;
         }
-        const data = await res.json();
+        const data = await meRes.json();
         const acct = data.account;
         currentSignedInAccount = acct;
-        document.getElementById('account-guest-view')?.classList.add('hidden');
         document.getElementById('account-authed-view')?.classList.remove('hidden');
+        syncAuthWorkspaceVisibility();
 
         const displayId = acct.email || (acct.linuxdoUsername ? `@${acct.linuxdoUsername}` : acct.id.slice(0, 8));
         const q = acct.quotas || {};
@@ -2845,7 +2993,11 @@
         headers: { 'Content-Type': 'application/json' },
         body: '{}',
       }).catch(() => {});
-      await loadAdminConsole();
+      isAdminSessionActive = Boolean(currentSignedInAccount && currentSignedInAccount.role === 'admin');
+      syncAuthWorkspaceVisibility();
+      if (currentSignedInAccount) {
+        switchTab('account');
+      }
     }
 
     async function loadAdminConsole() {

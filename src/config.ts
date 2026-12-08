@@ -1009,6 +1009,7 @@ export interface LinuxDoOAuthEnvConfig {
   authorizeUrl: string;
   tokenUrl: string;
   userInfoUrl: string;
+  usePkce?: boolean;
 }
 
 export function getLinuxDoOAuthConfig(): LinuxDoOAuthEnvConfig | null {
@@ -1023,6 +1024,7 @@ export function getLinuxDoOAuthConfig(): LinuxDoOAuthEnvConfig | null {
     getRuntimeConfigValue('LINUXDO_TOKEN_URL')?.trim() || 'https://connect.linux.do/oauth2/token';
   const userInfoUrl =
     getRuntimeConfigValue('LINUXDO_USERINFO_URL')?.trim() || 'https://connect.linux.do/api/user';
+  const usePkce = getRuntimeConfigValue('LINUXDO_USE_PKCE')?.trim().toLowerCase() === 'true';
   return {
     clientId,
     clientSecret,
@@ -1030,6 +1032,31 @@ export function getLinuxDoOAuthConfig(): LinuxDoOAuthEnvConfig | null {
     authorizeUrl,
     tokenUrl,
     userInfoUrl,
+    usePkce,
+  };
+}
+
+/**
+ * 获取自动授予管理员角色（role = 'admin'）的预设邮箱或 Linux.do 用户名列表
+ */
+export function getAdminBootstrapIdentities(): {
+  emails: string[];
+  linuxdoUsernames: string[];
+} {
+  const splitCsv = (raw: string | undefined): string[] =>
+    (raw || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+
+  const emails = [
+    ...splitCsv(getRuntimeConfigValue('ACE_ADMIN_EMAIL')),
+    ...splitCsv(getRuntimeConfigValue('ACE_ADMIN_EMAILS')),
+  ];
+  const linuxdoUsernames = splitCsv(getRuntimeConfigValue('ACE_ADMIN_LINUXDO_USERNAME'));
+  return {
+    emails: [...new Set(emails)],
+    linuxdoUsernames: [...new Set(linuxdoUsernames)],
   };
 }
 

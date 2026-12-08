@@ -12,6 +12,7 @@ import {
 import { SupabaseClient } from '../cloud/supabase/supabaseClient.js';
 import {
   getAccountQuotaDefaults,
+  getAdminBootstrapIdentities,
   getLinuxDoOAuthConfig,
   getPublicBaseUrl,
   getResendEmailConfig,
@@ -312,6 +313,20 @@ function isValidEmailFormat(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
+async function maybeEnsureBootstrapAdminRole(
+  store: AccountStore,
+  account: Account,
+): Promise<Account> {
+  if (account.role === 'admin') return account;
+  const bootstrap = getAdminBootstrapIdentities();
+  const emailMatch = account.email ? bootstrap.emails.includes(account.email.toLowerCase()) : false;
+  const ldMatch = account.linuxdoUsername
+    ? bootstrap.linuxdoUsernames.includes(account.linuxdoUsername.toLowerCase())
+    : false;
+  if (!emailMatch && !ldMatch) return account;
+  return (await store.updateAccount(account.id, { role: 'admin' })) ?? account;
+}
+
 type StorageDiagKind =
   | 'ok'
   | 'schema_missing'
@@ -557,10 +572,11 @@ async function handleAuthHttpRequestInner(
         return;
       }
 
+      const finalAccount = await maybeEnsureBootstrapAdminRole(store, outcome.account);
       const sessionToken = signWebSessionToken(
         {
-          accountId: outcome.account.id,
-          sessionVersion: outcome.account.sessionVersion,
+          accountId: finalAccount.id,
+          sessionVersion: finalAccount.sessionVersion,
           expiresAt: Date.now() + SESSION_MAX_AGE_SEC * 1000,
         },
         sessionSecret,
@@ -574,7 +590,7 @@ async function handleAuthHttpRequestInner(
         action: 'authentication',
         outcome: 'success',
         reason: 'authentication_succeeded',
-        actorId: outcome.account.id,
+        actorId: finalAccount.id,
       });
       sendRedirect(res, '/?auth=success');
       return;
@@ -628,11 +644,12 @@ async function handleAuthHttpRequestInner(
 
     try {
       const passwordHash = await hashScryptPassword(password);
-      const account = await registerAccountWithOptionalInvite(store, {
+      const createdAccount = await registerAccountWithOptionalInvite(store, {
         email,
         passwordHash,
         inviteCode: inviteCode || null,
       });
+      const account = await maybeEnsureBootstrapAdminRole(store, createdAccount);
 
       const settings = await store.getSystemSettings();
       let otpSent = false;
@@ -730,8 +747,9 @@ async function handleAuthHttpRequestInner(
       return;
     }
 
-    const refreshed =
+    const updatedLogin =
       (await store.updateAccount(account.id, { lastLoginAt: Date.now() })) ?? account;
+    const refreshed = await maybeEnsureBootstrapAdminRole(store, updatedLogin);
     const sessionToken = signWebSessionToken(
       {
         accountId: refreshed.id,

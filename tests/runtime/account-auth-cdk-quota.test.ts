@@ -393,8 +393,15 @@ test('Task 4: Linux.do Connect OAuth2 (PKCE, silenced guard, account binding, pe
       sessionSecret: secret,
     });
     assert.ok(started.authorizationUrl.startsWith('https://connect.linux.do/oauth2/authorize?'));
-    assert.ok(started.authorizationUrl.includes('code_challenge_method=S256'));
+    assert.ok(!started.authorizationUrl.includes('code_challenge_method='));
     assert.ok(started.stateCookieValue.startsWith('st1.'));
+
+    const pkceStarted = buildLinuxDoAuthorizationStart({
+      config: { ...oauthCfg, usePkce: true },
+      redirectUri: oauthCfg.redirectUri,
+      sessionSecret: secret,
+    });
+    assert.ok(pkceStarted.authorizationUrl.includes('code_challenge_method=S256'));
 
     // Mock connect.linux.do token + userinfo endpoints
     let nextProfile: Record<string, unknown> = {
