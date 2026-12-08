@@ -5,6 +5,7 @@
  */
 
 import { getGitCommitLlmConfig } from '../config.js';
+import { fetchPinnedHttps } from '../security/pinnedFetch.js';
 import { logger } from '../utils/logger.js';
 import type { GitDiffResult } from './diff.js';
 import { getStagedDiff, truncateDiff } from './diff.js';
@@ -118,7 +119,7 @@ async function generateWithAPI(prompt: string, maxLength: number): Promise<strin
     throw new Error('LLM API not configured');
   }
 
-  const response = await fetch(baseUrl, {
+  const response = await fetchPinnedHttps(baseUrl, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

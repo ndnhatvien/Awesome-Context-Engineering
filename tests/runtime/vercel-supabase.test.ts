@@ -13,6 +13,10 @@ import { SupabaseVectorStore } from '../../src/cloud/supabase/SupabaseVectorStor
 import { SupabaseClient } from '../../src/cloud/supabase/supabaseClient.js';
 import { getSupabaseConfig, isSupabaseMode } from '../../src/config.js';
 import type { ChunkRecord } from '../../src/vectorStore/index.js';
+import { setPinnedFetchTransportForTests } from '../../src/security/pinnedFetch.js';
+
+setPinnedFetchTransportForTests((input, init) => globalThis.fetch(input, init));
+process.env.ACE_CORS_ALLOWED_ORIGINS = 'https://app.example.com';
 
 // Serverless API tests use a deterministic shared-store stub; production never bypasses Redis.
 process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
@@ -199,10 +203,13 @@ test('Vercel API: Group B & Group C context sync and agent tools routes', async 
 
 test('Vercel API: /api/mcp 支持 OPTIONS 与 GET 工具发现', async () => {
   // 1. OPTIONS CORS Preflight
-  const { req: optReq, res: optRes } = createMockReqRes({ method: 'OPTIONS' });
+  const { req: optReq, res: optRes } = createMockReqRes({
+    method: 'OPTIONS',
+    headers: { origin: 'https://app.example.com' },
+  });
   await mcpHandler(optReq, optRes);
   assert.equal(optRes.statusCode, 204);
-  assert.equal(optRes.getHeader('access-control-allow-origin'), '*');
+  assert.equal(optRes.getHeader('access-control-allow-origin'), 'https://app.example.com');
 
   // 2. GET Discovery
   const { req: getReq, res: getRes } = createMockReqRes({ method: 'GET' });
@@ -256,10 +263,13 @@ test('Vercel API: /api/tokens 支持 OPTIONS, 拦截未授权请求, 授权后�
   const authorization = { authorization: `Bearer ${authToken}` };
 
   // 1. OPTIONS CORS
-  const { req: optReq, res: optRes } = createMockReqRes({ method: 'OPTIONS' });
+  const { req: optReq, res: optRes } = createMockReqRes({
+    method: 'OPTIONS',
+    headers: { origin: 'https://app.example.com' },
+  });
   await tokensHandler(optReq, optRes);
   assert.equal(optRes.statusCode, 204);
-  assert.equal(optRes.getHeader('access-control-allow-origin'), '*');
+  assert.equal(optRes.getHeader('access-control-allow-origin'), 'https://app.example.com');
 
   // 1b. Reject unauthenticated request
   const { req: unauthReq, res: unauthRes } = createMockReqRes({

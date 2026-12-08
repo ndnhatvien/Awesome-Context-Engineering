@@ -4,7 +4,9 @@
  * 调用 SiliconFlow Rerank API，对文档进行重排序以提升搜索精度
  */
 
-import { getRerankerConfig, type RerankerConfig } from '../config.js';
+import { hasActiveRequestConfig } from '../cloud/requestConfig.js';
+import { getRerankerConfig, isLoopbackUrl, type RerankerConfig } from '../config.js';
+import { fetchPinnedHttps } from '../security/pinnedFetch.js';
 import { logger } from '../utils/logger.js';
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -147,12 +149,17 @@ export class RerankerClient {
           headers.Authorization = `Bearer ${apiKey}`;
         }
 
-        const response = await fetch(this.config.baseUrl, {
+        const useLocalLoopback =
+          isLoopbackUrl(this.config.baseUrl) && !hasActiveRequestConfig() && !process.env.VERCEL;
+        const transport = useLocalLoopback ? fetch : fetchPinnedHttps;
+
+        const response = await transport(this.config.baseUrl, {
           method: 'POST',
           headers,
           body: JSON.stringify(requestBody),
           // 单次调用必须有硬上限，否则半开连接会让 CLI/MCP 永久等待。
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          redirect: 'error',
         });
 
         const data = (await response.json()) as RerankResponse & RerankErrorResponse;

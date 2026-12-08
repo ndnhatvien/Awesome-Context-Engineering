@@ -3,7 +3,9 @@ import type { Request } from 'express';
 import '../src/config.js';
 import { verifyRequestAuth } from '../src/mcp/sseAuth.js';
 import { writeSecurityAuditEvent } from '../src/security/auditLog.js';
+import { applyApiSecurityHeaders } from '../src/security/httpSecurity.js';
 import { checkRateLimit } from '../src/security/rateLimit.js';
+import { parseBoundedJsonBody, RequestBodyError } from '../src/security/requestBody.js';
 
 interface CreateTokenBody {
   userId?: unknown;
@@ -13,25 +15,6 @@ interface CreateTokenBody {
 
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_TOKEN_LIFETIME_DAYS = 365;
-
-async function readBody(req: IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let body = '';
-    let size = 0;
-    let exceeded = false;
-    req.on('data', (chunk: Buffer | string) => {
-      size += Buffer.byteLength(chunk);
-      if (size > MAX_BODY_BYTES) {
-        if (!exceeded) reject(new Error('PAYLOAD_TOO_LARGE'));
-        exceeded = true;
-        return;
-      }
-      if (!exceeded) body += chunk.toString();
-    });
-    req.on('end', () => resolve(body));
-    req.on('error', reject);
-  });
-}
 
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   res.statusCode = status;
@@ -50,33 +33,18 @@ function getAuthenticatedUser(req: IncomingMessage): { userId: string; tokenId: 
 }
 
 async function parseBody(req: IncomingMessage & { body?: unknown }): Promise<CreateTokenBody> {
-  if (req.body !== undefined) {
-    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
-      throw new Error('INVALID_BODY');
-    }
-    return req.body as CreateTokenBody;
-  }
-
-  const raw = await readBody(req);
-  if (!raw) return {};
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error('INVALID_BODY');
-    }
-    return parsed as CreateTokenBody;
-  } catch {
-    throw new Error('INVALID_JSON');
-  }
+  const body = await parseBoundedJsonBody(req, MAX_BODY_BYTES);
+  return body as CreateTokenBody;
 }
 
 export default async function handler(
   req: IncomingMessage & { body?: unknown },
   res: ServerResponse,
 ): Promise<void> {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  if (!applyApiSecurityHeaders(req, res, {
+    methods: 'GET, POST, DELETE, OPTIONS',
+    headers: 'Content-Type, Authorization',
+  })) return;
 
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;
@@ -140,7 +108,8 @@ export default async function handler(
     try {
       body = await parseBody(req);
     } catch (error) {
-      const code = (error as Error).message;
+      const code =
+        error instanceof RequestBodyError ? error.code : (error as Error).message;
       sendJson(res, code === 'PAYLOAD_TOO_LARGE' ? 413 : 400, {
         error: code === 'PAYLOAD_TOO_LARGE' ? code : 'INVALID_REQUEST_BODY',
       });

@@ -12,6 +12,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { Request, Response } from 'express';
 import { Router } from 'express';
+import { fetchPinnedHttps } from '../security/pinnedFetch.js';
 import { logger } from '../utils/logger.js';
 import type { AuthenticatedRequest } from './sseAuth.js';
 
@@ -836,11 +837,22 @@ export function createAgentRoutes(): Router {
       });
     }
 
-    const timeout = Math.min(Math.max(timeout_ms || 30000, 1000), 120000); // 1s ~ 120s
+    const requestedTimeout = typeof timeout_ms === 'number' && Number.isFinite(timeout_ms)
+      ? timeout_ms
+      : 30000;
+    const timeout = Math.min(Math.max(requestedTimeout, 1000), 120000); // 1s ~ 120s
     const startTime = Date.now();
 
     // 4. 判断是否为自调用（self-dispatch）
     const isSelfDispatch = !target_url || target_url === 'self';
+
+    if (!isSelfDispatch && (typeof target_url !== 'string' || target_url.length > 2048)) {
+      return res.status(400).json({ error: 'INVALID_REMOTE_TARGET' });
+    }
+    if (target_token !== undefined &&
+        (typeof target_token !== 'string' || target_token.length > 8192)) {
+      return res.status(400).json({ error: 'INVALID_REMOTE_CREDENTIAL' });
+    }
 
     if (isSelfDispatch) {
       // 自调用：内部分发工具调用
@@ -924,14 +936,17 @@ export function createAgentRoutes(): Router {
         headers.Authorization = `Bearer ${target_token}`;
       }
 
-      const response = await fetch(target_url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(rpcPayload),
-        signal: controller.signal,
-      });
-
-      clearTimeout(timeoutId);
+      let response: Response;
+      try {
+        response = await fetchPinnedHttps(target_url as string, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(rpcPayload),
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timeoutId);
+      }
 
       const latencyMs = Date.now() - startTime;
 

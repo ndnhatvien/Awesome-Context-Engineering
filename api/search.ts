@@ -4,8 +4,10 @@ import { verifyHeaderAuth } from '../src/mcp/sseAuth.js';
 import '../src/config.js';
 import { applyRequestOverrides } from '../src/cloud/overrides.js';
 import { type RequestConfigOverrides, runWithRequestConfig } from '../src/cloud/requestConfig.js';
+import { isSupabaseMode } from '../src/config.js';
 import { handleCodebaseRetrieval } from '../src/mcp/tools/codebaseRetrieval.js';
 import { writeSecurityAuditEvent } from '../src/security/auditLog.js';
+import { applyApiSecurityHeaders } from '../src/security/httpSecurity.js';
 import { checkRateLimit } from '../src/security/rateLimit.js';
 import { parseBoundedJsonBody, RequestBodyError } from '../src/security/requestBody.js';
 import { logger } from '../src/utils/logger.js';
@@ -17,13 +19,10 @@ export default async function handler(
   req: IncomingMessage & { body?: unknown },
   res: ServerResponse,
 ): Promise<void> {
-  // CORS
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'Content-Type, Authorization, apikey, x-embeddings-api-key, x-embeddings-base-url, x-embeddings-model, x-embeddings-dimensions, x-rerank-api-key, x-rerank-base-url, x-rerank-model, x-supabase-url, x-supabase-key, x-supabase-service-role-key',
-  );
+  if (!applyApiSecurityHeaders(req, res, {
+    methods: 'GET, POST, OPTIONS',
+    headers: 'Content-Type, Authorization, apikey, x-embeddings-api-key, x-embeddings-base-url, x-embeddings-model, x-embeddings-dimensions, x-rerank-api-key, x-rerank-base-url, x-rerank-model, x-supabase-url, x-supabase-key, x-supabase-service-role-key',
+  })) return;
 
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;
@@ -138,7 +137,7 @@ export default async function handler(
     const repoPath =
       repoFields
         .map((field) => payload[field] as string | undefined)
-        .find((value) => Boolean(value?.trim())) ?? process.cwd();
+        .find((value) => Boolean(value?.trim())) ?? (isSupabaseMode() ? 'default' : process.cwd());
 
     if (
       payload.technical_terms !== undefined &&

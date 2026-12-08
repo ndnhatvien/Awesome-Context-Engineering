@@ -5,6 +5,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { createRequestSignal, EmbeddingClient } from '../../src/api/embedding.js';
 import { EmbeddingCache } from '../../src/api/embeddingCache.js';
+import { setPinnedFetchTransportForTests } from '../../src/security/pinnedFetch.js';
+
+setPinnedFetchTransportForTests((input, init) => globalThis.fetch(input, init));
 
 const testCacheBaseDir = fsSync.mkdtempSync(path.join(os.tmpdir(), 'cr-client-cache-'));
 
@@ -180,6 +183,7 @@ test('每次 HTTP 请求都应按 key 池轮询 Authorization', async () => {
   const usedAuthHeaders: string[] = [];
 
   globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    assert.equal(init?.redirect, 'error', 'provider requests must reject redirects');
     const headers = new Headers(init?.headers);
     usedAuthHeaders.push(headers.get('Authorization') || '');
     return makeSuccessResponse(1);
@@ -207,6 +211,7 @@ test('网络重试时应切换到下一个 key', async () => {
   let callCount = 0;
 
   globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    assert.equal(init?.redirect, 'error', 'provider requests must reject redirects');
     const headers = new Headers(init?.headers);
     usedAuthHeaders.push(headers.get('Authorization') || '');
     callCount++;

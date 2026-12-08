@@ -8,6 +8,7 @@ import {
   isRateLimiterConfigured,
   isSupabaseMode,
 } from '../src/config.js';
+import { applyApiSecurityHeaders } from '../src/security/httpSecurity.js';
 
 let cachedHtml: string | null = null;
 
@@ -59,9 +60,15 @@ function sendNotImplemented(res: ServerResponse, route: string): void {
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, apikey');
+  if (
+    !applyApiSecurityHeaders(req, res, {
+      methods: 'GET, POST, OPTIONS',
+      headers:
+        'Content-Type, Authorization, apikey, X-Session-Id, x-embeddings-api-key, x-embeddings-base-url, x-embeddings-model, x-embeddings-dimensions, x-rerank-api-key, x-rerank-base-url, x-rerank-model, x-supabase-url, x-supabase-key, x-supabase-service-role-key',
+    })
+  ) {
+    return;
+  }
 
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;

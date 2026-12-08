@@ -11,3 +11,7 @@ export function getRuntimeConfigValue(name: string): string | undefined {
 export function runWithRequestConfig<T>(overrides: RequestConfigOverrides, callback: () => T): T {
   return requestConfigStorage.run(overrides, callback);
 }
+
+export function hasActiveRequestConfig(): boolean {
+  return requestConfigStorage.getStore() !== undefined;
+}

@@ -15,6 +15,9 @@ const blockedSubnets: Array<[string, number, 'ipv4' | 'ipv6']> = [
   ['172.16.0.0', 12, 'ipv4'],
   ['192.0.0.0', 24, 'ipv4'],
   ['192.0.2.0', 24, 'ipv4'],
+  ['192.31.196.0', 24, 'ipv4'],
+  ['192.52.193.0', 24, 'ipv4'],
+  ['192.175.48.0', 24, 'ipv4'],
   ['192.88.99.0', 24, 'ipv4'],
   ['192.168.0.0', 16, 'ipv4'],
   ['198.18.0.0', 15, 'ipv4'],
@@ -33,6 +36,9 @@ const blockedSubnets: Array<[string, number, 'ipv4' | 'ipv6']> = [
   ['fc00::', 7, 'ipv6'],
   ['fe80::', 10, 'ipv6'],
   ['ff00::', 8, 'ipv6'],
+  ['fec0::', 10, 'ipv6'],
+  ['3fff::', 20, 'ipv6'],
+  ['5f00::', 16, 'ipv6'],
 ];
 for (const [network, prefix, family] of blockedSubnets) {
   (family === 'ipv4' ? blockedIpv4Addresses : blockedIpv6Addresses).addSubnet(
@@ -60,11 +66,14 @@ const DEFAULT_ALLOWED_HOSTS = [
   'aiplatform.googleapis.com',
   '*.supabase.co',
   '*.openai.azure.com',
+  '*.upstash.io',
+  '*.upstash.com',
 ];
 
 export type UrlSafetyOptions = {
   lookup?: Lookup;
   allowedHosts?: string[];
+  allowQuery?: boolean;
 };
 
 export function isPublicAddress(address: string): boolean {
@@ -77,8 +86,11 @@ export function isPublicAddress(address: string): boolean {
 function hostIsAllowed(hostname: string, allowedHosts: string[]): boolean {
   const host = hostname.toLowerCase().replace(/\.$/, '');
   return allowedHosts.some((entry) => {
-    const allowed = entry.trim().toLowerCase().replace(/^\*\./, '').replace(/\.$/, '');
-    return allowed.length > 0 && (host === allowed || host.endsWith(`.${allowed}`));
+    const candidate = entry.trim().toLowerCase().replace(/\.$/, '');
+    const wildcard = candidate.startsWith('*.');
+    const allowed = wildcard ? candidate.slice(2) : candidate;
+    if (!allowed) return false;
+    return wildcard ? host.endsWith(`.${allowed}`) : host === allowed;
   });
 }
 
@@ -87,37 +99,34 @@ function hostIsAllowed(hostname: string, allowedHosts: string[]): boolean {
  * Restrict destinations to known providers or an explicit deployment allowlist,
  * then reject DNS answers containing any non-public address.
  */
-export async function validateOutboundProviderUrl(
+export async function resolveOutboundProviderUrl(
   value: string,
   options: UrlSafetyOptions = {},
-): Promise<string> {
+): Promise<{ url: URL; hostname: string; addresses: ResolvedAddress[] }> {
   let parsed: URL;
   try {
     parsed = new URL(value);
   } catch {
     throw new Error('Invalid request URL');
   }
-
   const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   const allowedHosts = [
     ...DEFAULT_ALLOWED_HOSTS,
     ...(options.allowedHosts ??
       (process.env.ACE_ALLOWED_PROVIDER_HOSTS ?? '').split(',').filter(Boolean)),
   ];
-
   if (
     parsed.protocol !== 'https:' ||
     parsed.username ||
     parsed.password ||
     (parsed.port && parsed.port !== '443') ||
-    parsed.search ||
+    (!options.allowQuery && parsed.search) ||
     parsed.hash ||
     isIP(hostname) !== 0 ||
     !hostIsAllowed(hostname, allowedHosts)
   ) {
     throw new Error('Invalid request URL');
   }
-
   const lookup =
     options.lookup ?? (async (host: string) => dnsLookup(host, { all: true, verbatim: true }));
   let addresses: ResolvedAddress[];
@@ -126,9 +135,19 @@ export async function validateOutboundProviderUrl(
   } catch {
     throw new Error('Invalid request URL');
   }
-  if (addresses.length === 0 || addresses.some(({ address }) => !isPublicAddress(address))) {
+  if (
+    addresses.length === 0 ||
+    addresses.some(({ address, family }) => !isPublicAddress(address) || isIP(address) !== family)
+  ) {
     throw new Error('Invalid request URL');
   }
+  return { url: parsed, hostname, addresses };
+}
 
+export async function validateOutboundProviderUrl(
+  value: string,
+  options: UrlSafetyOptions = {},
+): Promise<string> {
+  await resolveOutboundProviderUrl(value, options);
   return value;
 }

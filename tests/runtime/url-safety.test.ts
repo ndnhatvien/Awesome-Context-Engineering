@@ -83,3 +83,21 @@ test('custom provider hostnames require an explicit deployment allowlist', async
     'https://embeddings.internal.example/v1',
   );
 });
+
+test('reserved and documentation IPv4/IPv6 ranges are rejected', async () => {
+  for (const address of [
+    '192.31.196.1',
+    '192.52.193.1',
+    '192.175.48.1',
+    '3fff::1',
+    'fec0::1',
+    '5f00::1',
+  ]) {
+    await assert.rejects(
+      () => validateOutboundProviderUrl('https://api.openai.com/v1', {
+        lookup: async () => [{ address, family: address.includes(':') ? 6 : 4 }],
+      }),
+      /Invalid request URL/,
+    );
+  }
+});

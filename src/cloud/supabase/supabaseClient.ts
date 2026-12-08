@@ -5,6 +5,7 @@
  * Fully compatible with Vercel Serverless / Edge / Node runtimes.
  */
 
+import { fetchPinnedHttps } from '../../security/pinnedFetch.js';
 import type { SupabaseConfig } from './types.js';
 
 export class SupabaseClient {
@@ -45,12 +46,17 @@ export class SupabaseClient {
     timer.unref?.();
 
     try {
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: this.getHeaders(),
-        body: JSON.stringify(params),
-        signal: controller.signal,
-      });
+      const response = await fetchPinnedHttps(
+        url,
+        {
+          method: 'POST',
+          headers: this.getHeaders(),
+          body: JSON.stringify(params),
+          signal: controller.signal,
+          redirect: 'error',
+        },
+        { allowQuery: true },
+      );
 
       if (!response.ok) {
         const errorText = await response.text();
@@ -83,12 +89,17 @@ export class SupabaseClient {
       : 'return=representation';
 
     try {
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: this.getHeaders({ Prefer: prefer }),
-        body: JSON.stringify(rows),
-        signal: controller.signal,
-      });
+      const response = await fetchPinnedHttps(
+        url,
+        {
+          method: 'POST',
+          headers: this.getHeaders({ Prefer: prefer }),
+          body: JSON.stringify(rows),
+          signal: controller.signal,
+          redirect: 'error',
+        },
+        { allowQuery: true },
+      );
 
       if (!response.ok) {
         const errorText = await response.text();
@@ -114,11 +125,16 @@ export class SupabaseClient {
     timer.unref?.();
 
     try {
-      const response = await fetch(url, {
-        method: 'GET',
-        headers: this.getHeaders(),
-        signal: controller.signal,
-      });
+      const response = await fetchPinnedHttps(
+        url,
+        {
+          method: 'GET',
+          headers: this.getHeaders(),
+          signal: controller.signal,
+          redirect: 'error',
+        },
+        { allowQuery: true },
+      );
 
       if (!response.ok) {
         const errorText = await response.text();
@@ -144,11 +160,16 @@ export class SupabaseClient {
     timer.unref?.();
 
     try {
-      const response = await fetch(url, {
-        method: 'DELETE',
-        headers: this.getHeaders(),
-        signal: controller.signal,
-      });
+      const response = await fetchPinnedHttps(
+        url,
+        {
+          method: 'DELETE',
+          headers: this.getHeaders(),
+          signal: controller.signal,
+          redirect: 'error',
+        },
+        { allowQuery: true },
+      );
 
       if (!response.ok) {
         const errorText = await response.text();
@@ -175,11 +196,16 @@ export class SupabaseClient {
     timer.unref?.();
 
     try {
-      const response = await fetch(url, {
-        method: 'HEAD',
-        headers: this.getHeaders({ Prefer: 'count=exact' }),
-        signal: controller.signal,
-      });
+      const response = await fetchPinnedHttps(
+        url,
+        {
+          method: 'HEAD',
+          headers: this.getHeaders({ Prefer: 'count=exact' }),
+          signal: controller.signal,
+          redirect: 'error',
+        },
+        { allowQuery: true },
+      );
 
       const contentRange = response.headers.get('content-range');
       if (contentRange) {

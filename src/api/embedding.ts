@@ -11,6 +11,7 @@
  * - 连续成功 N 次后才提升并发数
  */
 
+import { hasActiveRequestConfig } from '../cloud/requestConfig.js';
 import {
   type EmbeddingConfig,
   getEmbeddingConfig,
@@ -18,6 +19,7 @@ import {
   getLocalEmbeddingConfig,
   isLoopbackUrl,
 } from '../config.js';
+import { fetchPinnedHttps } from '../security/pinnedFetch.js';
 import { logger } from '../utils/logger.js';
 import { EmbeddingCache } from './embeddingCache.js';
 import { LocalEmbeddingClient } from './localEmbedding.js';
@@ -1204,11 +1206,16 @@ export class EmbeddingClient {
       headers.Authorization = `Bearer ${apiKey}`;
     }
 
-    const response = await fetch(this.config.baseUrl, {
+    const useLocalLoopback =
+      isLoopbackUrl(this.config.baseUrl) && !hasActiveRequestConfig() && !process.env.VERCEL;
+    const transport = useLocalLoopback ? fetch : fetchPinnedHttps;
+
+    const response = await transport(this.config.baseUrl, {
       method: 'POST',
       headers,
       body: JSON.stringify(requestBody),
       signal: createRequestSignal(signal),
+      redirect: 'error',
     });
 
     const data = (await response.json()) as EmbeddingResponse & EmbeddingErrorResponse;

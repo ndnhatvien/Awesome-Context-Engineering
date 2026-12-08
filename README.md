@@ -353,7 +353,7 @@ Audit events deliberately exclude raw Bearer tokens, API keys, token IDs, reques
 
 ### SSRF Protection for BYOK Provider URLs
 
-Request-supplied Embedding, Reranker, and Supabase URLs must use HTTPS, must not include credentials/query/fragment or non-standard ports, and must match a built-in provider hostname or an explicit `ACE_ALLOWED_PROVIDER_HOSTS` deployment allowlist. Hostnames are resolved before accepting the override; the request is rejected if DNS fails, returns no addresses, or any returned address is private, loopback, link-local, multicast, reserved, or otherwise special-use. IP-literal destinations are rejected. Custom self-hosted providers must be explicitly allowlisted by the deployment operator. The allowlist is exact-host by default; use `*.example.com` only when the operator intentionally trusts that entire subdomain namespace. This validation is defense in depth, not a substitute for network egress controls or DNS pinning at the outbound HTTP transport; production deployments should additionally restrict egress to approved provider destinations.
+Request-supplied Embedding, Reranker, and Supabase URLs must use HTTPS, must not include credentials/query/fragment or non-standard ports, and must match a built-in provider hostname or an explicit `ACE_ALLOWED_PROVIDER_HOSTS` deployment allowlist. Hostnames are resolved before accepting the override; the request is rejected if DNS fails, returns no addresses, or any returned address is private, loopback, link-local, multicast, reserved, or otherwise special-use. IP-literal destinations are rejected. Custom self-hosted providers must be explicitly allowlisted by the deployment operator. The allowlist is exact-host by default; use `*.example.com` only when the operator intentionally trusts that entire subdomain namespace. This validation is paired with the DNS-pinned outbound HTTPS transport for the server-side provider, Supabase, audit, rate-limit, commit-message, and remote-agent clients. Network egress controls remain required defense in depth.
 
 ### Rate Limiting & Abuse Protection
 
@@ -532,4 +532,29 @@ Before production: apply all migrations; set Supabase service-role credentials a
 
 The serverless Search and MCP POST handlers parse request bodies through a shared bounded JSON parser. The maximum decoded JSON body is 1 MiB for both streamed and framework-preparsed bodies. The parser rejects oversized `Content-Length` before buffering, enforces the same byte ceiling while streaming (including chunked requests), rejects malformed JSON and non-object roots, and returns stable 413/400 errors without echoing request content. MCP additionally validates the JSON-RPC 2.0 envelope before dispatch. The token endpoint retains its stricter 16 KiB body limit.
 
-The limit is an application-level guard; configure the hosting platform's request/body limits as an additional outer boundary. Do not raise this ceiling without reviewing memory pressure and tool argument limits. This phase currently hardens Search/MCP request parsing; it does not yet solve DNS rebinding in outbound provider connections or replace platform-level egress controls.
+The limit is an application-level guard; configure the hosting platform's request/body limits as an additional outer boundary. Do not raise this ceiling without reviewing memory pressure and tool argument limits. Search and MCP use the shared 1 MiB parser; the token API enforces a separate 16 KiB ceiling for both streamed and framework-preparsed bodies. Listed server-side outbound clients also use DNS-pinned HTTPS; platform-level egress controls remain required defense in depth.
+
+
+### SSRF Egress Status — DNS pinning
+
+The server-side Embedding, Reranker, Supabase REST, audit RPC, Upstash limiter, commit-message, and remote-agent clients use the pinned HTTPS transport. It validates every DNS answer, pins a checked public IP to the actual TLS socket lookup, retains the hostname for SNI/Host, rejects redirects, and rejects private/special-use destinations. Network egress restrictions remain required defense in depth; other clients must not bypass this transport.
+
+
+
+### Phase 2 — DNS-pinned outbound HTTPS transport
+
+Embedding, Reranker, Supabase REST, and security-audit RPC requests use a dedicated HTTPS transport. For each request it resolves the approved hostname once, rejects the entire answer set if any address is non-public or has a family mismatch, selects a validated address, and supplies that address through the actual TLS socket's DNS lookup callback. TLS SNI and the HTTP Host header remain bound to the approved hostname. Each request uses a fresh socket, does not follow redirects, and caps buffered response bodies at 32 MiB. Plain allowlist entries match exact hostnames; subdomains require an explicit `*.` entry.
+
+This is application-level DNS pinning for the listed outbound clients. Network egress policy remains required defense in depth, especially for deployment-specific routes, runtime-level proxies, and any outbound client not routed through `fetchPinnedHttps`. The transport accepts string/byte request bodies only; callers needing streaming uploads require a separately reviewed implementation.
+
+
+### Phase 2 — API response headers and CORS
+
+Vercel responses receive `nosniff`, clickjacking protection, a restrictive referrer policy, a permissions policy, HSTS, and a minimal CSP (`frame-ancestors 'none'; object-src 'none'; base-uri 'self'`). API handlers also set `Cache-Control: no-store`. Cross-origin browser access is disabled by default; configure `ACE_CORS_ALLOWED_ORIGINS` as a comma-separated list of exact HTTPS origins (HTTP localhost is accepted for development). Wildcards and credentialed CORS are not supported. Direct non-browser API clients are unaffected by CORS.
+
+
+### Phase 2 — Production Security Operations
+
+Configure ACE_CORS_ALLOWED_ORIGINS as exact HTTPS origins (comma-separated); cross-origin browser access is disabled when unset. Configure ACE_ALLOWED_PROVIDER_HOSTS only for trusted custom provider or remote-agent hosts. Exact host entries do not permit subdomains; use an explicit wildcard entry only when the entire subdomain namespace is trusted. Upstash REST hosts under *.upstash.io and *.upstash.com are built in.
+
+See docs/SECURITY_OPERATIONS.md for token/provider/audit-key rotation, deployment prerequisites, backup/restore checks, and incident response. Automated dependency review, dependency audit, CodeQL, and Dependabot configuration are included; review scanner findings and update dependencies before release.

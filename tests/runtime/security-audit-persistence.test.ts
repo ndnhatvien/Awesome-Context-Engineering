@@ -9,6 +9,9 @@ import {
   persistSecurityAuditEvent,
   verifyPersistedSecurityAuditChain,
 } from '../../src/security/auditPersistence.js';
+import { setPinnedFetchTransportForTests } from '../../src/security/pinnedFetch.js';
+
+setPinnedFetchTransportForTests((input, init) => globalThis.fetch(input, init));
 
 test('security audit event uses a bounded schema and opaque actor reference', () => {
   const originalKey = process.env.ACE_AUDIT_ACTOR_HMAC_KEY;

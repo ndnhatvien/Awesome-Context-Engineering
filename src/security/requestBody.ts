@@ -13,7 +13,7 @@ export class RequestBodyError extends Error {
   }
 }
 
-function validateObject(value: unknown): Record<string, unknown> {
+function validateObject(value: unknown, maxBytes: number): Record<string, unknown> {
   if (
     !value ||
     typeof value !== 'object' ||
@@ -30,17 +30,17 @@ function validateObject(value: unknown): Record<string, unknown> {
     throw new RequestBodyError('INVALID_BODY');
   }
   if (serialized === undefined) throw new RequestBodyError('INVALID_BODY');
-  if (Buffer.byteLength(serialized, 'utf8') > MAX_JSON_BODY_BYTES) {
+  if (Buffer.byteLength(serialized, 'utf8') > maxBytes) {
     throw new RequestBodyError('PAYLOAD_TOO_LARGE');
   }
   return value as Record<string, unknown>;
 }
 
-async function readBoundedStream(req: IncomingMessage): Promise<string> {
+async function readBoundedStream(req: IncomingMessage, maxBytes: number): Promise<string> {
   const contentLength = req.headers['content-length'];
   if (contentLength !== undefined) {
     if (!/^\d+$/.test(contentLength)) throw new RequestBodyError('INVALID_BODY');
-    if (Number(contentLength) > MAX_JSON_BODY_BYTES) {
+    if (Number(contentLength) > maxBytes) {
       req.resume();
       throw new RequestBodyError('PAYLOAD_TOO_LARGE');
     }
@@ -60,7 +60,7 @@ async function readBoundedStream(req: IncomingMessage): Promise<string> {
       if (settled) return;
       const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       size += buffer.length;
-      if (size > MAX_JSON_BODY_BYTES) {
+      if (size > maxBytes) {
         fail(new RequestBodyError('PAYLOAD_TOO_LARGE'));
         return;
       }
@@ -78,9 +78,13 @@ async function readBoundedStream(req: IncomingMessage): Promise<string> {
 
 export async function parseBoundedJsonBody(
   req: IncomingMessage & { body?: unknown },
+  maxBytes = MAX_JSON_BODY_BYTES,
 ): Promise<Record<string, unknown>> {
-  if (req.body !== undefined) return validateObject(req.body);
-  const raw = await readBoundedStream(req);
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) {
+    throw new RequestBodyError('INVALID_BODY');
+  }
+  if (req.body !== undefined) return validateObject(req.body, maxBytes);
+  const raw = await readBoundedStream(req, maxBytes);
   if (!raw.trim()) return {};
   let parsed: unknown;
   try {
@@ -88,5 +92,5 @@ export async function parseBoundedJsonBody(
   } catch {
     throw new RequestBodyError('INVALID_JSON');
   }
-  return validateObject(parsed);
+  return validateObject(parsed, maxBytes);
 }
