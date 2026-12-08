@@ -5,8 +5,11 @@
  */
 
 import type { NextFunction, Request, Response } from 'express';
+import { verifyWebSessionToken } from '../account/password.js';
+import { getAccountStore } from '../account/storage.js';
 import { getAdminAuthConfig, verifySessionToken } from '../auth/adminAuth.js';
 import { verifyToken } from '../auth/tokenManager.js';
+import { getSessionSecret } from '../config.js';
 import { getUserByToken, initUsersDb } from '../db/users.js';
 import { logger } from '../utils/logger.js';
 
@@ -85,6 +88,11 @@ export function hasValidSessionAuth(req: Request): boolean {
   }
 
   const cookies = (req as Request & { cookies?: Record<string, string> }).cookies;
+  const userSessionToken = cookies?.ace_user_session;
+  if (userSessionToken && verifyWebSessionToken(userSessionToken, getSessionSecret())) {
+    return true;
+  }
+
   const sessionToken = cookies?.ace_session;
   if (!sessionToken) {
     return false;
@@ -111,8 +119,15 @@ export function verifyHeaderAuth(req: Request): { userId: string; tokenId: strin
  * Unlike requireAuth, this middleware never accepts ?token=...
  */
 export function requireHeaderAuth(req: Request, res: Response, next: NextFunction): void {
-  const auth = verifyHeaderAuth(req);
-  if (!auth || !auth.userId) {
+  const syncAuth = verifyHeaderAuth(req);
+  if (syncAuth?.userId) {
+    (req as AuthenticatedRequest).auth = syncAuth;
+    next();
+    return;
+  }
+
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !/^Bearer\s+\S+$/i.test(authHeader)) {
     logger.warn({ path: req.path }, 'Unauthenticated request to header-protected endpoint');
     res.status(401).json({
       error: 'Unauthorized',
@@ -120,8 +135,32 @@ export function requireHeaderAuth(req: Request, res: Response, next: NextFunctio
     });
     return;
   }
-  (req as AuthenticatedRequest).auth = auth;
-  next();
+
+  import('../account/quotaGuard.js')
+    .then(({ resolveBearerIdentityAsync }) =>
+      resolveBearerIdentityAsync(authHeader, getAccountStore()),
+    )
+    .then((resolved) => {
+      if (!resolved || !resolved.userId) {
+        logger.warn({ path: req.path }, 'Unauthenticated request to header-protected endpoint');
+        res.status(401).json({
+          error: 'Unauthorized',
+          message: 'Provide a valid Authorization: Bearer <token> header',
+        });
+        return;
+      }
+      (req as AuthenticatedRequest).auth = {
+        userId: resolved.userId,
+        tokenId: resolved.tokenId,
+      };
+      next();
+    })
+    .catch(() => {
+      res.status(401).json({
+        error: 'Unauthorized',
+        message: 'Provide a valid Authorization: Bearer <token> header',
+      });
+    });
 }
 
 const PROTECTED_PREFIXES = [
@@ -149,6 +188,42 @@ export function authenticateMCP(req: Request, res: Response, next: NextFunction)
 
   const fullPath = `${req.baseUrl}${req.path}`;
   const requiresAuth = PROTECTED_PREFIXES.some((prefix) => fullPath.startsWith(prefix));
+
+  const authHeader = req.headers.authorization;
+  if (!auth && authHeader && /^Bearer\s+\S+$/i.test(authHeader)) {
+    import('../account/quotaGuard.js')
+      .then(({ resolveBearerIdentityAsync }) =>
+        resolveBearerIdentityAsync(authHeader, getAccountStore()),
+      )
+      .then((resolved) => {
+        if (resolved) {
+          (req as AuthenticatedRequest).auth = {
+            userId: resolved.userId,
+            tokenId: resolved.tokenId,
+          };
+          next();
+          return;
+        }
+        if (!requiresAuth || hasValidSessionAuth(req)) {
+          next();
+          return;
+        }
+        res.status(401).json({
+          error: 'Unauthorized',
+          message:
+            'Missing or invalid token. Provide via: Authorization: Bearer <token> header, ?token=<token> query parameter, or admin session',
+        });
+      })
+      .catch(() => {
+        if (!requiresAuth || hasValidSessionAuth(req)) {
+          next();
+          return;
+        }
+        res.status(401).json({ error: 'Unauthorized' });
+      });
+    return;
+  }
+
   if (!requiresAuth) {
     next();
     return;

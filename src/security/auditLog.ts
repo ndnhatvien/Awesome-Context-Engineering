@@ -2,7 +2,12 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { logger } from '../utils/logger.js';
 import { persistSecurityAuditEvent } from './auditPersistence.js';
 
-export type SecurityAuditSurface = 'search_api' | 'mcp_api' | 'token_api';
+export type SecurityAuditSurface =
+  | 'search_api'
+  | 'mcp_api'
+  | 'token_api'
+  | 'auth_api'
+  | 'admin_api';
 export type SecurityAuditAction =
   | 'authentication'
   | 'authorization'
@@ -10,6 +15,8 @@ export type SecurityAuditAction =
   | 'token_create'
   | 'token_list'
   | 'token_revoke'
+  | 'cdk_redeem'
+  | 'quota_update'
   | 'request_validation';
 export type SecurityAuditOutcome = 'success' | 'denied' | 'throttled' | 'unavailable' | 'failure';
 export type SecurityAuditReason =

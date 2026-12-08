@@ -48,6 +48,10 @@
           <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
           <span id="status-text">Connecting...</span>
         </div>
+        <button onclick="switchTab('account')" id="header-account-btn" class="text-xs px-3 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 transition flex items-center space-x-1.5">
+          <i class="fa-solid fa-user-shield text-xs"></i>
+          <span id="header-account-label">Sign In / LINUX DO</span>
+        </button>
         <button onclick="toggleConfigModal()" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition flex items-center space-x-1.5">
           <i class="fa-solid fa-key text-xs"></i>
           <span>BYOK Settings</span>
@@ -98,10 +102,14 @@
     <!-- Playground & Config Tabs -->
     <div class="border border-slate-800 rounded-xl bg-slate-900/30 overflow-hidden shadow-2xl">
       <!-- Tabs -->
-      <div class="flex border-b border-slate-800 bg-slate-900/60 px-4">
+      <div class="flex flex-wrap border-b border-slate-800 bg-slate-900/60 px-4">
         <button onclick="switchTab('playground')" id="tab-btn-playground" class="px-4 py-3 text-sm font-medium border-b-2 border-indigo-500 text-white flex items-center gap-2">
           <i class="fa-solid fa-magnifying-glass text-indigo-400"></i>
           <span>Retrieval Playground</span>
+        </button>
+        <button onclick="switchTab('account')" id="tab-btn-account" class="px-4 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2">
+          <i class="fa-solid fa-id-badge text-slate-400"></i>
+          <span>Account &amp; CDK</span>
         </button>
         <button onclick="switchTab('mcp-config')" id="tab-btn-mcp-config" class="px-4 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2">
           <i class="fa-solid fa-plug text-slate-400"></i>
@@ -118,6 +126,10 @@
         <button onclick="switchTab('docs')" id="tab-btn-docs" class="px-4 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2">
           <i class="fa-solid fa-book text-slate-400"></i>
           <span>API Reference</span>
+        </button>
+        <button onclick="switchTab('admin')" id="tab-btn-admin" class="px-4 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2">
+          <i class="fa-solid fa-sliders text-slate-400"></i>
+          <span>Admin Quotas</span>
         </button>
       </div>
 
@@ -1126,6 +1138,414 @@
           </div>
         </div>
       </div>
+
+      <!-- Tab 6: Account, Linux.do OAuth & CDK Redemption Portal -->
+      <div id="tab-account" class="hidden p-6 space-y-6">
+        <div id="account-alert" class="hidden p-3.5 rounded-lg border text-xs font-medium"></div>
+
+        <!-- Pending Linux.do Invite Banner (shown when ?auth=need_invite) -->
+        <div id="linuxdo-pending-banner" class="hidden p-5 rounded-xl border border-amber-500/40 bg-amber-500/10 space-y-3">
+          <div class="text-sm font-semibold text-amber-300 flex items-center gap-2">
+            <i class="fa-solid fa-ticket"></i>
+            <span>Complete LINUX DO Registration (<span id="pending-linuxdo-username"></span>)</span>
+          </div>
+          <p class="text-xs text-slate-300">Invite-only registration is enabled. Paste your invite code from <code class="text-amber-300 font-mono">cdk.linux.do</code> below to activate your account.</p>
+          <div class="flex flex-col sm:flex-row gap-2 max-w-lg">
+            <input type="text" id="pending-linuxdo-code" placeholder="ACE-XXXX-XXXX-XXXX"
+              class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono uppercase focus:outline-none focus:border-amber-400">
+            <button type="button" onclick="completeLinuxDoInvite()" class="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition">
+              Activate Account
+            </button>
+          </div>
+        </div>
+
+        <!-- Guest Sign In / Register View -->
+        <div id="account-guest-view" class="grid grid-cols-1 lg:grid-cols-5 gap-6">
+          <div class="lg:col-span-3 p-6 rounded-xl border border-slate-800 bg-slate-950 space-y-5">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div class="flex gap-2">
+                <button type="button" id="auth-mode-login-btn" onclick="setAuthFormMode('login')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition">Sign In</button>
+                <button type="button" id="auth-mode-register-btn" onclick="setAuthFormMode('register')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-slate-400 hover:text-white transition">Create Account</button>
+              </div>
+              <span id="auth-invite-badge" class="text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">Open Registration</span>
+            </div>
+
+            <form id="email-auth-form" onsubmit="submitEmailAuth(event)" class="space-y-4">
+              <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">Email Address</label>
+                <input type="email" id="auth-email-input" required placeholder="you@example.com"
+                  class="w-full bg-slate-900 border border-slate-800 rounded-lg px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">Password (min 8 chars)</label>
+                <input type="password" id="auth-password-input" required minlength="8" placeholder="••••••••"
+                  class="w-full bg-slate-900 border border-slate-800 rounded-lg px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
+              </div>
+              <div id="auth-invite-field-wrap" class="hidden">
+                <label class="block text-xs font-medium text-slate-300 mb-1">
+                  <span>Invite / Linux.do CDK Code</span>
+                  <span id="auth-invite-optional-hint" class="text-slate-500 ml-1">(Optional bonus quota)</span>
+                </label>
+                <input type="text" id="auth-invite-input" placeholder="ACE-XXXX-XXXX-XXXX"
+                  class="w-full bg-slate-900 border border-slate-800 rounded-lg px-3.5 py-2 text-sm text-white font-mono uppercase focus:outline-none focus:border-indigo-500">
+              </div>
+
+              <button type="submit" id="auth-submit-btn" class="w-full py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition shadow-lg shadow-indigo-600/20">
+                Sign In with Email
+              </button>
+            </form>
+
+            <div class="relative flex py-1 items-center">
+              <div class="flex-grow border-t border-slate-800"></div>
+              <span class="flex-shrink mx-3 text-[11px] uppercase text-slate-500 font-semibold">Or Community OAuth2</span>
+              <div class="flex-grow border-t border-slate-800"></div>
+            </div>
+
+            <button type="button" id="btn-linuxdo-oauth" onclick="startLinuxDoOAuth('login')"
+              class="w-full py-2.5 px-4 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-sm font-semibold transition flex items-center justify-center gap-2">
+              <i class="fa-brands fa-linux text-amber-400 text-base"></i>
+              <span>Continue with LINUX DO (connect.linux.do)</span>
+            </button>
+            <p id="linuxdo-oauth-hint" class="text-[11px] text-slate-500 text-center">Supports Linux.do Trust Level (TL0–TL4) verification for <code class="text-slate-400">cdk.linux.do</code> drops.</p>
+          </div>
+
+          <div class="lg:col-span-2 p-6 rounded-xl border border-slate-800 bg-slate-950 space-y-4">
+            <h4 class="text-xs font-semibold uppercase text-indigo-400 tracking-wider">Default Account Allocation</h4>
+            <ul class="space-y-3 text-xs text-slate-300">
+              <li class="flex items-start gap-2.5">
+                <i class="fa-solid fa-folder-tree text-emerald-400 mt-0.5"></i>
+                <div><strong class="text-white" id="default-projects-text">5 Isolated Projects</strong> — Dedicated per-account vector &amp; memory namespace.</div>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <i class="fa-solid fa-key text-indigo-400 mt-0.5"></i>
+                <div><strong class="text-white" id="default-tokens-text">5 Active API Keys</strong> — Connect Cursor, Claude Code, Codex, and Windsurf simultaneously.</div>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <i class="fa-solid fa-bolt text-amber-400 mt-0.5"></i>
+                <div><strong class="text-white" id="default-credits-text">1,000 Query Credits</strong> — Server-backed hybrid retrieval; BYOK requests consume <strong>0</strong> credits.</div>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <i class="fa-solid fa-gift text-purple-400 mt-0.5"></i>
+                <div><strong class="text-white">Linux.do CDK Top-Ups</strong> — Claim codes on <code class="text-purple-300 font-mono">cdk.linux.do</code> to unlock additional projects &amp; credits.</div>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- Authenticated User Portal -->
+        <div id="account-authed-view" class="hidden space-y-6">
+          <div class="p-5 rounded-xl border border-slate-800 bg-slate-950 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <span id="acct-display-identity" class="text-base font-bold text-white"></span>
+                <span id="acct-role-badge" class="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">USER</span>
+                <span id="acct-linuxdo-badge" class="hidden text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono"></span>
+              </div>
+              <div id="acct-sub-meta" class="text-xs text-slate-400"></div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" id="btn-bind-linuxdo" onclick="startLinuxDoOAuth('bind')" class="hidden px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-medium transition">
+                <i class="fa-brands fa-linux mr-1"></i>Link LINUX DO
+              </button>
+              <button type="button" onclick="refreshAccountPortal()" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition">
+                <i class="fa-solid fa-rotate mr-1"></i>Refresh
+              </button>
+              <button type="button" onclick="logoutAccount()" class="px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-xs font-medium transition">
+                Sign Out
+              </button>
+            </div>
+          </div>
+
+          <!-- 3 Quota Cards -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="p-4 rounded-xl border border-slate-800 bg-slate-950 space-y-2">
+              <div class="flex items-center justify-between text-xs text-slate-400">
+                <span>Project Slots</span>
+                <span id="quota-projects-label" class="font-mono font-semibold text-emerald-400">0 / 5</span>
+              </div>
+              <div class="w-full h-2 rounded-full bg-slate-900 overflow-hidden">
+                <div id="quota-projects-bar" class="h-full bg-emerald-500 transition-all" style="width: 0%"></div>
+              </div>
+              <div class="text-[11px] text-slate-500">Default 5 isolated workspaces per account</div>
+            </div>
+
+            <div class="p-4 rounded-xl border border-slate-800 bg-slate-950 space-y-2">
+              <div class="flex items-center justify-between text-xs text-slate-400">
+                <span>Active API Keys</span>
+                <span id="quota-tokens-label" class="font-mono font-semibold text-indigo-400">0 / 5</span>
+              </div>
+              <div class="w-full h-2 rounded-full bg-slate-900 overflow-hidden">
+                <div id="quota-tokens-bar" class="h-full bg-indigo-500 transition-all" style="width: 0%"></div>
+              </div>
+              <div class="text-[11px] text-slate-500">Bearer <code class="text-slate-400">ace_...</code> tokens for MCP &amp; CLI</div>
+            </div>
+
+            <div class="p-4 rounded-xl border border-slate-800 bg-slate-950 space-y-2">
+              <div class="flex items-center justify-between text-xs text-slate-400">
+                <span>Query Credits</span>
+                <span id="quota-credits-label" class="font-mono font-semibold text-amber-400">1000</span>
+              </div>
+              <div id="quota-used-queries" class="text-xs text-slate-300 font-mono">Used: 0 queries</div>
+              <div class="text-[11px] text-slate-500">BYOK headers (<code class="text-slate-400">x-embeddings-api-key</code>) cost 0 credits</div>
+            </div>
+          </div>
+
+          <!-- Redeem Linux.do CDK Bar -->
+          <div class="p-5 rounded-xl border border-indigo-500/30 bg-indigo-950/15 space-y-3">
+            <div class="flex items-center justify-between">
+              <div class="text-xs font-semibold uppercase tracking-wider text-indigo-300 flex items-center gap-2">
+                <i class="fa-solid fa-ticket"></i>
+                <span>Redeem Linux.do CDK / Quota Code</span>
+              </div>
+              <span class="text-[11px] text-slate-400">Supports codes claimed from <code class="text-indigo-300 font-mono">cdk.linux.do</code></span>
+            </div>
+            <form onsubmit="handleRedeemCdk(event)" class="flex flex-col sm:flex-row gap-2">
+              <input type="text" id="redeem-cdk-input" required placeholder="ACE-XXXX-XXXX-XXXX"
+                class="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3.5 py-2 text-xs text-white font-mono uppercase focus:outline-none focus:border-indigo-500">
+              <button type="submit" class="px-5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition shrink-0">
+                Redeem CDK
+              </button>
+            </form>
+          </div>
+
+          <!-- My Projects & My API Keys -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="p-5 rounded-xl border border-slate-800 bg-slate-950 space-y-4">
+              <div class="flex items-center justify-between">
+                <div>
+                  <h4 class="text-xs font-semibold uppercase text-slate-300 tracking-wider">My Indexed Projects</h4>
+                  <p class="text-[11px] text-slate-500 mt-0.5">Delete unused projects to free up project quota slots</p>
+                </div>
+              </div>
+              <div id="acct-projects-list" class="space-y-2 text-xs text-slate-400">Loading projects...</div>
+            </div>
+
+            <div class="p-5 rounded-xl border border-slate-800 bg-slate-950 space-y-4">
+              <div class="flex items-center justify-between">
+                <div>
+                  <h4 class="text-xs font-semibold uppercase text-slate-300 tracking-wider">My Account API Keys</h4>
+                  <p class="text-[11px] text-slate-500 mt-0.5">New keys auto-activate in Playground &amp; MCP Client Setup</p>
+                </div>
+              </div>
+              <form onsubmit="handleCreateAccountKey(event)" class="flex gap-2">
+                <input type="text" id="acct-new-key-desc" placeholder="e.g. Cursor / Claude Code"
+                  class="flex-1 bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+                <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition shrink-0">
+                  + New Key
+                </button>
+              </form>
+              <div id="acct-minted-key-box" class="hidden p-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 space-y-1.5">
+                <div class="text-[11px] font-semibold text-emerald-300">New Key Created &amp; Activated in Dashboard (copy now):</div>
+                <div id="acct-minted-key-val" class="font-mono text-xs text-white break-all select-all bg-slate-950 p-2 rounded"></div>
+              </div>
+              <div id="acct-keys-list" class="space-y-2 text-xs text-slate-400">Loading keys...</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 7: Admin Quota Governance & Linux.do CDK Batch Studio -->
+      <div id="tab-admin" class="hidden p-6 space-y-6">
+        <div id="admin-alert" class="hidden p-3.5 rounded-lg border text-xs font-medium"></div>
+
+        <!-- Admin Password Login Gate -->
+        <div id="admin-login-gate" class="max-w-md mx-auto p-6 rounded-xl border border-slate-800 bg-slate-950 space-y-4">
+          <div class="flex items-center gap-2 text-white font-semibold text-sm">
+            <i class="fa-solid fa-lock text-indigo-400"></i>
+            <span>Admin Dashboard Authentication</span>
+          </div>
+          <p class="text-xs text-slate-400">Sign in with <code class="text-indigo-300 font-mono">ACE_ADMIN_PASSWORD</code> (or an account granted the <code class="text-indigo-300 font-mono">admin</code> role) to allocate user quotas and issue <code class="text-amber-300 font-mono">cdk.linux.do</code> batches.</p>
+          <form onsubmit="submitAdminPasswordLogin(event)" class="space-y-3">
+            <input type="password" id="admin-password-input" required placeholder="Enter ACE_ADMIN_PASSWORD"
+              class="w-full bg-slate-900 border border-slate-800 rounded-lg px-3.5 py-2 text-sm text-white focus:outline-none focus:border-indigo-500">
+            <button type="submit" class="w-full py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition">
+              Unlock Admin Dashboard
+            </button>
+          </form>
+        </div>
+
+        <!-- Admin Console -->
+        <div id="admin-console-view" class="hidden space-y-6">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+            <div>
+              <h3 class="text-base font-semibold text-white flex items-center gap-2">
+                <i class="fa-solid fa-sliders text-indigo-400"></i>
+                <span>Admin Quota &amp; Linux.do CDK Governance</span>
+              </h3>
+              <p class="text-xs text-slate-400 mt-0.5">Allocate per-account project/token limits, manage registration rules, and export batches for <code class="text-amber-300 font-mono">cdk.linux.do</code>.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="loadAdminConsole()" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs text-slate-300 transition">
+                <i class="fa-solid fa-rotate mr-1"></i>Refresh All
+              </button>
+              <button type="button" onclick="logoutAdminSession()" class="px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-xs text-rose-300 transition">
+                Lock Admin
+              </button>
+            </div>
+          </div>
+
+          <!-- Stats Row -->
+          <div class="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
+            <div class="p-3.5 rounded-xl border border-slate-800 bg-slate-950">
+              <div class="text-slate-400">Accounts</div>
+              <div id="adm-stat-accounts" class="text-xl font-bold text-white mt-1">0</div>
+            </div>
+            <div class="p-3.5 rounded-xl border border-slate-800 bg-slate-950">
+              <div class="text-slate-400">Linux.do Linked</div>
+              <div id="adm-stat-linuxdo" class="text-xl font-bold text-amber-400 mt-1">0</div>
+            </div>
+            <div class="p-3.5 rounded-xl border border-slate-800 bg-slate-950">
+              <div class="text-slate-400">Indexed Projects</div>
+              <div id="adm-stat-projects" class="text-xl font-bold text-emerald-400 mt-1">0</div>
+            </div>
+            <div class="p-3.5 rounded-xl border border-slate-800 bg-slate-950">
+              <div class="text-slate-400">Active API Keys</div>
+              <div id="adm-stat-tokens" class="text-xl font-bold text-indigo-400 mt-1">0</div>
+            </div>
+            <div class="p-3.5 rounded-xl border border-slate-800 bg-slate-950">
+              <div class="text-slate-400">CDK Redemptions</div>
+              <div id="adm-stat-redemptions" class="text-xl font-bold text-purple-400 mt-1">0</div>
+            </div>
+          </div>
+
+          <!-- Global Policy & Defaults + Linux.do CDK Studio -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- System Policy & Default Quotas -->
+            <form onsubmit="saveAdminSystemSettings(event)" class="p-5 rounded-xl border border-slate-800 bg-slate-950 space-y-4">
+              <div class="text-xs font-semibold uppercase text-indigo-400 tracking-wider">System Registration Policy &amp; Default Quotas</div>
+              <div class="space-y-2.5 text-xs text-slate-300">
+                <label class="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" id="adm-set-reg-enabled" class="rounded bg-slate-900 border-slate-700">
+                  <span>Enable New Account Registration</span>
+                </label>
+                <label class="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" id="adm-set-invite-req" class="rounded bg-slate-900 border-slate-700">
+                  <span>Require Invite / Linux.do CDK Code at Registration</span>
+                </label>
+                <label class="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" id="adm-set-email-otp" class="rounded bg-slate-900 border-slate-700">
+                  <span>Require Email OTP Verification (when <code class="text-slate-400">RESEND_API_KEY</code> is set)</span>
+                </label>
+              </div>
+              <div class="grid grid-cols-3 gap-3 pt-1">
+                <div>
+                  <label class="block text-[11px] text-slate-400 mb-1">Default Projects</label>
+                  <input type="number" id="adm-set-def-projects" value="5" min="-1"
+                    class="w-full bg-slate-900 border border-slate-800 rounded px-2.5 py-1.5 text-xs text-white font-mono">
+                </div>
+                <div>
+                  <label class="block text-[11px] text-slate-400 mb-1">Default API Keys</label>
+                  <input type="number" id="adm-set-def-tokens" value="5" min="-1"
+                    class="w-full bg-slate-900 border border-slate-800 rounded px-2.5 py-1.5 text-xs text-white font-mono">
+                </div>
+                <div>
+                  <label class="block text-[11px] text-slate-400 mb-1">Default Credits</label>
+                  <input type="number" id="adm-set-def-credits" value="1000" min="-1"
+                    class="w-full bg-slate-900 border border-slate-800 rounded px-2.5 py-1.5 text-xs text-white font-mono">
+                </div>
+              </div>
+              <div class="text-[11px] text-slate-500">Tip: Set <code class="text-slate-400">-1</code> on any quota field for unlimited access.</div>
+              <button type="submit" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition">
+                Save Policy &amp; Defaults
+              </button>
+            </form>
+
+            <!-- Linux.do CDK Batch Studio -->
+            <div class="p-5 rounded-xl border border-slate-800 bg-slate-950 space-y-4">
+              <div class="text-xs font-semibold uppercase text-amber-400 tracking-wider flex items-center justify-between">
+                <span>Linux.do CDK Batch Generator (cdk.linux.do)</span>
+                <span class="text-[10px] font-mono text-slate-500">1-code-per-line export</span>
+              </div>
+              <form onsubmit="handleGenerateCdkBatch(event)" class="space-y-3 text-xs">
+                <div class="grid grid-cols-3 gap-2">
+                  <div class="col-span-2">
+                    <label class="block text-[11px] text-slate-400 mb-1">Batch Name</label>
+                    <input type="text" id="cdk-batch-name" value="Linux.do TL2 Drop" required
+                      class="w-full bg-slate-900 border border-slate-800 rounded px-2.5 py-1.5 text-white">
+                  </div>
+                  <div>
+                    <label class="block text-[11px] text-slate-400 mb-1">Quantity (1–500)</label>
+                    <input type="number" id="cdk-batch-count" value="20" min="1" max="500" required
+                      class="w-full bg-slate-900 border border-slate-800 rounded px-2.5 py-1.5 text-white font-mono">
+                  </div>
+                </div>
+                <div class="grid grid-cols-4 gap-2">
+                  <div>
+                    <label class="block text-[11px] text-slate-400 mb-1">+Projects</label>
+                    <input type="number" id="cdk-grant-projects" value="3" min="0"
+                      class="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1.5 text-white font-mono">
+                  </div>
+                  <div>
+                    <label class="block text-[11px] text-slate-400 mb-1">+API Keys</label>
+                    <input type="number" id="cdk-grant-tokens" value="2" min="0"
+                      class="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1.5 text-white font-mono">
+                  </div>
+                  <div>
+                    <label class="block text-[11px] text-slate-400 mb-1">+Credits</label>
+                    <input type="number" id="cdk-grant-credits" value="2000" min="0"
+                      class="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1.5 text-white font-mono">
+                  </div>
+                  <div>
+                    <label class="block text-[11px] text-slate-400 mb-1">Min TL (0–4)</label>
+                    <input type="number" id="cdk-min-tl" value="2" min="0" max="4"
+                      class="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1.5 text-white font-mono">
+                  </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-4 text-[11px] text-slate-300">
+                  <label class="flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" id="cdk-req-linuxdo" checked class="rounded bg-slate-900 border-slate-700">
+                    <span>Require Linux.do Login</span>
+                  </label>
+                  <label class="flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" id="cdk-one-per-user" checked class="rounded bg-slate-900 border-slate-700">
+                    <span>1 Claim / User / Batch</span>
+                  </label>
+                  <select id="cdk-code-type" class="bg-slate-900 border border-slate-800 rounded px-2 py-1 text-[11px] text-white">
+                    <option value="both" selected>Invite + Quota Top-Up</option>
+                    <option value="invite">Registration Invite Only</option>
+                    <option value="quota">Quota Top-Up Only</option>
+                  </select>
+                </div>
+                <button type="submit" class="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition">
+                  Generate Batch for cdk.linux.do
+                </button>
+              </form>
+
+              <div id="cdk-generated-output-wrap" class="hidden space-y-2 pt-2 border-t border-slate-800">
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="text-emerald-300 font-semibold">Ready to paste into cdk.linux.do Batch Import:</span>
+                  <button type="button" onclick="copyCdkBatchTextarea()" class="text-indigo-300 hover:text-white underline">Copy All Lines</button>
+                </div>
+                <textarea id="cdk-generated-textarea" readonly rows="4"
+                  class="w-full bg-slate-900 border border-slate-800 rounded p-2 text-[11px] font-mono text-emerald-300"></textarea>
+              </div>
+            </div>
+          </div>
+
+          <!-- Existing CDK Batches -->
+          <div class="p-5 rounded-xl border border-slate-800 bg-slate-950 space-y-3">
+            <h4 class="text-xs font-semibold uppercase text-slate-400 tracking-wider">Issued CDK Batches</h4>
+            <div id="adm-cdk-batches-list" class="space-y-2 text-xs text-slate-400">No batches generated yet.</div>
+          </div>
+
+          <!-- Per-Account Quota Allocation Table -->
+          <div class="p-5 rounded-xl border border-slate-800 bg-slate-950 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h4 class="text-xs font-semibold uppercase text-slate-300 tracking-wider">Per-Account Token &amp; Project Quota Allocation</h4>
+                <p class="text-[11px] text-slate-500 mt-0.5">Edit Max Projects (default 5), Max API Keys, Query Credits (<code class="text-slate-400">-1</code> = unlimited), Role, or Status per user</p>
+              </div>
+              <div class="flex gap-2">
+                <input type="text" id="adm-user-search" placeholder="Search email or @linuxdo..."
+                  onkeydown="if(event.key==='Enter')loadAdminUsers()"
+                  class="bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+                <button type="button" onclick="loadAdminUsers()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 transition">Search</button>
+              </div>
+            </div>
+            <div id="adm-users-table-wrap" class="overflow-x-auto text-xs text-slate-400">Loading accounts...</div>
+          </div>
+        </div>
+      </div>
     </div>
   </main>
 
@@ -1277,7 +1697,7 @@
 
     // Tab Switching
     function switchTab(tab) {
-      ['playground', 'mcp-config', 'tokens', 'endpoints', 'docs'].forEach(t => {
+      ['playground', 'account', 'mcp-config', 'tokens', 'endpoints', 'docs', 'admin'].forEach(t => {
         const el = document.getElementById(`tab-${t}`);
         if (el) el.classList.toggle('hidden', t !== tab);
         const btn = document.getElementById(`tab-btn-${t}`);
@@ -1293,6 +1713,10 @@
       });
       if (tab === 'tokens') {
         refreshTokensList();
+      } else if (tab === 'account') {
+        refreshAccountPortal();
+      } else if (tab === 'admin') {
+        loadAdminConsole();
       }
     }
 
@@ -2031,11 +2455,626 @@
       }
     }
 
+    // =========================================================================
+    // Multi-Account Auth (Email + Linux.do), CDK Redemption & Admin Governance
+    // =========================================================================
+    let currentAuthMode = 'login';
+    let authProvidersMeta = {
+      registrationEnabled: true,
+      inviteRequired: false,
+      emailVerificationRequired: false,
+      linuxdoEnabled: false,
+      defaults: { maxProjects: 5, maxApiTokens: 5, queryCredits: 1000 }
+    };
+    let currentSignedInAccount = null;
+
+    function escHtml(val) {
+      return String(val == null ? '' : val)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showBanner(elId, msg, isError) {
+      const el = document.getElementById(elId);
+      if (!el) return;
+      if (!msg) {
+        el.classList.add('hidden');
+        return;
+      }
+      el.className = isError
+        ? 'p-3.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs font-medium'
+        : 'p-3.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-xs font-medium';
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+
+    function setAuthFormMode(mode) {
+      currentAuthMode = mode;
+      const loginBtn = document.getElementById('auth-mode-login-btn');
+      const regBtn = document.getElementById('auth-mode-register-btn');
+      const submitBtn = document.getElementById('auth-submit-btn');
+      const inviteWrap = document.getElementById('auth-invite-field-wrap');
+      const optHint = document.getElementById('auth-invite-optional-hint');
+      const inviteInput = document.getElementById('auth-invite-input');
+
+      if (mode === 'register') {
+        loginBtn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-slate-400 hover:text-white transition';
+        regBtn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition';
+        submitBtn.textContent = 'Create Account';
+        inviteWrap.classList.remove('hidden');
+        if (authProvidersMeta.inviteRequired) {
+          optHint.textContent = '(Required — claim from cdk.linux.do)';
+          inviteInput.required = true;
+        } else {
+          optHint.textContent = '(Optional — adds bonus quota)';
+          inviteInput.required = false;
+        }
+      } else {
+        loginBtn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition';
+        regBtn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-slate-400 hover:text-white transition';
+        submitBtn.textContent = 'Sign In with Email';
+        inviteWrap.classList.add('hidden');
+        inviteInput.required = false;
+      }
+    }
+
+    async function loadAuthProviders() {
+      try {
+        const res = await fetch('/api/auth/providers');
+        if (!res.ok) return;
+        authProvidersMeta = await res.json();
+        const badge = document.getElementById('auth-invite-badge');
+        if (badge) {
+          if (!authProvidersMeta.registrationEnabled) {
+            badge.textContent = 'Registration Closed';
+            badge.className = 'text-[11px] px-2.5 py-0.5 rounded-full bg-rose-500/10 text-rose-300 border border-rose-500/20';
+          } else if (authProvidersMeta.inviteRequired) {
+            badge.textContent = 'Invite / CDK Required';
+            badge.className = 'text-[11px] px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/20';
+          } else {
+            badge.textContent = 'Open Registration';
+            badge.className = 'text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/20';
+          }
+        }
+        const defs = authProvidersMeta.defaults || {};
+        const dp = document.getElementById('default-projects-text');
+        const dt = document.getElementById('default-tokens-text');
+        const dc = document.getElementById('default-credits-text');
+        if (dp) dp.textContent = `${defs.maxProjects === -1 ? 'Unlimited' : (defs.maxProjects ?? 5)} Isolated Projects`;
+        if (dt) dt.textContent = `${defs.maxApiTokens === -1 ? 'Unlimited' : (defs.maxApiTokens ?? 5)} Active API Keys`;
+        if (dc) dc.textContent = `${defs.queryCredits === -1 ? 'Unlimited' : (defs.queryCredits ?? 1000)} Query Credits`;
+
+        const ldHint = document.getElementById('linuxdo-oauth-hint');
+        if (ldHint && !authProvidersMeta.linuxdoEnabled) {
+          ldHint.innerHTML = 'Set <code class="text-amber-300 font-mono">LINUXDO_CLIENT_ID</code> &amp; <code class="text-amber-300 font-mono">LINUXDO_CLIENT_SECRET</code> in environment to enable Linux.do OAuth.';
+        }
+        setAuthFormMode(currentAuthMode);
+      } catch {}
+    }
+
+    function startLinuxDoOAuth(mode) {
+      const invite = (document.getElementById('auth-invite-input')?.value || '').trim();
+      const params = new URLSearchParams({ mode: mode || 'login' });
+      if (invite) params.set('invite_code', invite);
+      window.location.href = `/api/auth/linuxdo/start?${params.toString()}`;
+    }
+
+    async function completeLinuxDoInvite() {
+      const code = (document.getElementById('pending-linuxdo-code')?.value || '').trim();
+      if (!code) {
+        showBanner('account-alert', 'Please enter your invite code from cdk.linux.do.', true);
+        return;
+      }
+      try {
+        const res = await fetch('/api/auth/linuxdo/complete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ inviteCode: code }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showBanner('account-alert', data.message || data.error || 'Activation failed', true);
+          return;
+        }
+        document.getElementById('linuxdo-pending-banner')?.classList.add('hidden');
+        showBanner('account-alert', 'LINUX DO account activated!', false);
+        await refreshAccountPortal();
+      } catch (err) {
+        showBanner('account-alert', err.message || 'Network error', true);
+      }
+    }
+
+    async function submitEmailAuth(event) {
+      event.preventDefault();
+      const email = document.getElementById('auth-email-input').value.trim();
+      const password = document.getElementById('auth-password-input').value;
+      const inviteCode = document.getElementById('auth-invite-input').value.trim();
+      const endpoint = currentAuthMode === 'register' ? '/api/auth/register' : '/api/auth/login';
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password, ...(inviteCode ? { inviteCode } : {}) }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showBanner('account-alert', data.message || data.error || 'Authentication failed', true);
+          return;
+        }
+        showBanner('account-alert', currentAuthMode === 'register' ? 'Account created! Default 5-project quota active.' : 'Signed in successfully.', false);
+        document.getElementById('auth-password-input').value = '';
+        await refreshAccountPortal();
+      } catch (err) {
+        showBanner('account-alert', err.message || 'Request failed', true);
+      }
+    }
+
+    async function logoutAccount() {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      }).catch(() => {});
+      currentSignedInAccount = null;
+      await refreshAccountPortal();
+    }
+
+    async function refreshAccountPortal() {
+      await loadAuthProviders();
+      try {
+        const res = await fetch('/api/auth/me');
+        if (!res.ok) {
+          currentSignedInAccount = null;
+          document.getElementById('account-guest-view')?.classList.remove('hidden');
+          document.getElementById('account-authed-view')?.classList.add('hidden');
+          const lbl = document.getElementById('header-account-label');
+          if (lbl) lbl.textContent = 'Sign In / LINUX DO';
+          return;
+        }
+        const data = await res.json();
+        const acct = data.account;
+        currentSignedInAccount = acct;
+        document.getElementById('account-guest-view')?.classList.add('hidden');
+        document.getElementById('account-authed-view')?.classList.remove('hidden');
+
+        const displayId = acct.email || (acct.linuxdoUsername ? `@${acct.linuxdoUsername}` : acct.id.slice(0, 8));
+        const q = acct.quotas || {};
+        const projStr = q.maxProjects === -1 ? `${q.usedProjects} / ∞` : `${q.usedProjects} / ${q.maxProjects}`;
+        const tokStr = q.maxApiTokens === -1 ? `${q.usedApiTokens} / ∞` : `${q.usedApiTokens} / ${q.maxApiTokens}`;
+
+        const lbl = document.getElementById('header-account-label');
+        if (lbl) lbl.textContent = `${displayId} · ${projStr} Proj`;
+
+        document.getElementById('acct-display-identity').textContent = displayId;
+        document.getElementById('acct-role-badge').textContent = (acct.role || 'user').toUpperCase();
+
+        const ldBadge = document.getElementById('acct-linuxdo-badge');
+        const bindBtn = document.getElementById('btn-bind-linuxdo');
+        if (acct.linuxdoId) {
+          ldBadge.textContent = `LINUX DO @${acct.linuxdoUsername || acct.linuxdoId} · TL${acct.linuxdoTrustLevel}`;
+          ldBadge.classList.remove('hidden');
+          bindBtn.classList.add('hidden');
+        } else {
+          ldBadge.classList.add('hidden');
+          if (authProvidersMeta.linuxdoEnabled) bindBtn.classList.remove('hidden');
+        }
+
+        document.getElementById('acct-sub-meta').textContent =
+          `Account ID: ${acct.id.slice(0, 12)}...` + (acct.invitedByCode ? ` · Invited via ${acct.invitedByCode}` : '');
+
+        document.getElementById('quota-projects-label').textContent = projStr;
+        document.getElementById('quota-projects-bar').style.width =
+          q.maxProjects > 0 ? `${Math.min(100, Math.round((q.usedProjects / q.maxProjects) * 100))}%` : '15%';
+
+        document.getElementById('quota-tokens-label').textContent = tokStr;
+        document.getElementById('quota-tokens-bar').style.width =
+          q.maxApiTokens > 0 ? `${Math.min(100, Math.round((q.usedApiTokens / q.maxApiTokens) * 100))}%` : '15%';
+
+        document.getElementById('quota-credits-label').textContent =
+          q.queryCredits === -1 ? 'Unlimited' : String(q.queryCredits);
+        document.getElementById('quota-used-queries').textContent = `Used: ${q.usedQueries || 0} queries`;
+
+        await Promise.all([loadAccountProjects(), loadAccountApiKeys()]);
+      } catch {}
+    }
+
+    async function loadAccountProjects() {
+      const box = document.getElementById('acct-projects-list');
+      if (!box) return;
+      const res = await fetch('/api/auth/projects');
+      if (!res.ok) {
+        box.textContent = 'Unable to load projects.';
+        return;
+      }
+      const data = await res.json();
+      const list = data.projects || [];
+      if (list.length === 0) {
+        box.innerHTML = '<div class="p-4 rounded-lg border border-slate-900 bg-slate-900/40 text-center text-slate-500">No projects used yet. Querying a new <code class="text-slate-400">repo_path</code> automatically claims 1 slot.</div>';
+        return;
+      }
+      box.innerHTML = list.map(p => `
+        <div class="p-3 rounded-lg border border-slate-800 bg-slate-900/60 flex items-center justify-between gap-2">
+          <div>
+            <div class="font-mono text-xs font-semibold text-white">${escHtml(p.projectSlug)}</div>
+            <div class="text-[11px] text-slate-500">Last accessed: ${new Date(p.lastAccessedAt).toLocaleString()}</div>
+          </div>
+          <button type="button" data-slug="${escHtml(p.projectSlug)}" onclick="deleteAccountProjectSlot(this.dataset.slug)"
+            class="px-2.5 py-1 rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-[11px] transition shrink-0">
+            Free Slot
+          </button>
+        </div>
+      `).join('');
+    }
+
+    async function deleteAccountProjectSlot(slug) {
+      if (!confirm(`Remove project "${slug}" and free 1 project slot?`)) return;
+      const res = await fetch(`/api/auth/projects/${encodeURIComponent(slug)}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      if (res.ok) {
+        showBanner('account-alert', `Project "${slug}" removed and quota slot freed.`, false);
+        await refreshAccountPortal();
+      }
+    }
+
+    async function loadAccountApiKeys() {
+      const box = document.getElementById('acct-keys-list');
+      if (!box) return;
+      const res = await fetch('/api/auth/tokens');
+      if (!res.ok) return;
+      const data = await res.json();
+      const list = data.tokens || [];
+      if (list.length === 0) {
+        box.innerHTML = '<div class="p-4 rounded-lg border border-slate-900 bg-slate-900/40 text-center text-slate-500">No API keys created yet. Generate one above to use Playground &amp; MCP clients.</div>';
+        return;
+      }
+      box.innerHTML = list.map(t => `
+        <div class="p-3 rounded-lg border border-slate-800 bg-slate-900/60 flex items-center justify-between gap-2">
+          <div>
+            <div class="font-mono text-xs text-white">${escHtml(t.tokenPrefix)} <span class="text-slate-400 font-sans">${t.description ? '· ' + escHtml(t.description) : ''}</span></div>
+            <div class="text-[11px] text-slate-500">Created: ${new Date(t.createdAt).toLocaleDateString()}</div>
+          </div>
+          <button type="button" data-tid="${escHtml(t.id)}" onclick="revokeAccountKey(this.dataset.tid)"
+            class="px-2.5 py-1 rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-[11px] transition shrink-0">
+            Revoke
+          </button>
+        </div>
+      `).join('');
+    }
+
+    async function handleCreateAccountKey(event) {
+      event.preventDefault();
+      const descInput = document.getElementById('acct-new-key-desc');
+      const description = (descInput.value || '').trim();
+      const res = await fetch('/api/auth/tokens', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ description: description || 'MCP Client' }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showBanner('account-alert', data.message || data.error || 'Failed to create API key', true);
+        return;
+      }
+      descInput.value = '';
+      localStorage.setItem('ace_api_token', data.token);
+      updateActiveTokenDisplay();
+      populateSnippets();
+      renderCloudReadinessPills();
+      const box = document.getElementById('acct-minted-key-box');
+      document.getElementById('acct-minted-key-val').textContent = data.token;
+      box.classList.remove('hidden');
+      await refreshAccountPortal();
+    }
+
+    async function revokeAccountKey(tokenId) {
+      if (!confirm('Revoke this API key?')) return;
+      const res = await fetch(`/api/auth/tokens/${encodeURIComponent(tokenId)}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      if (res.ok) await refreshAccountPortal();
+    }
+
+    async function handleRedeemCdk(event) {
+      event.preventDefault();
+      const input = document.getElementById('redeem-cdk-input');
+      const code = input.value.trim();
+      if (!code) return;
+      const res = await fetch('/api/auth/redeem-cdk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showBanner('account-alert', `CDK Error: ${data.message || data.error}`, true);
+        return;
+      }
+      input.value = '';
+      const g = data.granted || {};
+      showBanner(
+        'account-alert',
+        `CDK redeemed! Added +${g.projects || 0} Projects, +${g.apiTokens || 0} API Keys, +${g.credits || 0} Credits.`,
+        false,
+      );
+      await refreshAccountPortal();
+    }
+
+    // ---- Admin Console Functions ----
+    async function submitAdminPasswordLogin(event) {
+      event.preventDefault();
+      const pw = document.getElementById('admin-password-input').value;
+      const res = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: pw }),
+      });
+      if (!res.ok) {
+        showBanner('admin-alert', 'Invalid ACE_ADMIN_PASSWORD.', true);
+        return;
+      }
+      document.getElementById('admin-password-input').value = '';
+      showBanner('admin-alert', '', false);
+      await loadAdminConsole();
+    }
+
+    async function logoutAdminSession() {
+      await fetch('/api/admin/logout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      }).catch(() => {});
+      await loadAdminConsole();
+    }
+
+    async function loadAdminConsole() {
+      const res = await fetch('/api/admin/overview');
+      const gate = document.getElementById('admin-login-gate');
+      const view = document.getElementById('admin-console-view');
+      if (!res.ok) {
+        gate.classList.remove('hidden');
+        view.classList.add('hidden');
+        return;
+      }
+      gate.classList.add('hidden');
+      view.classList.remove('hidden');
+      const data = await res.json();
+      const st = data.stats || {};
+      const cfg = data.settings || {};
+
+      document.getElementById('adm-stat-accounts').textContent = st.totalAccounts ?? 0;
+      document.getElementById('adm-stat-linuxdo').textContent = st.linuxdoAccounts ?? 0;
+      document.getElementById('adm-stat-projects').textContent = st.totalProjects ?? 0;
+      document.getElementById('adm-stat-tokens').textContent = st.activeApiTokens ?? 0;
+      document.getElementById('adm-stat-redemptions').textContent = st.totalRedemptions ?? 0;
+
+      document.getElementById('adm-set-reg-enabled').checked = Boolean(cfg.registrationEnabled);
+      document.getElementById('adm-set-invite-req').checked = Boolean(cfg.inviteRequired);
+      document.getElementById('adm-set-email-otp').checked = Boolean(cfg.emailVerificationRequired);
+      document.getElementById('adm-set-def-projects').value = cfg.defaultMaxProjects ?? 5;
+      document.getElementById('adm-set-def-tokens').value = cfg.defaultMaxApiTokens ?? 5;
+      document.getElementById('adm-set-def-credits').value = cfg.defaultQueryCredits ?? 1000;
+
+      await Promise.all([loadAdminCdkBatches(), loadAdminUsers()]);
+    }
+
+    async function saveAdminSystemSettings(event) {
+      event.preventDefault();
+      const payload = {
+        registrationEnabled: document.getElementById('adm-set-reg-enabled').checked,
+        inviteRequired: document.getElementById('adm-set-invite-req').checked,
+        emailVerificationRequired: document.getElementById('adm-set-email-otp').checked,
+        defaultMaxProjects: Number(document.getElementById('adm-set-def-projects').value),
+        defaultMaxApiTokens: Number(document.getElementById('adm-set-def-tokens').value),
+        defaultQueryCredits: Number(document.getElementById('adm-set-def-credits').value),
+      };
+      const res = await fetch('/api/admin/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        showBanner('admin-alert', 'System registration policy and default quotas updated.', false);
+        await loadAuthProviders();
+      } else {
+        showBanner('admin-alert', 'Failed to save system settings.', true);
+      }
+    }
+
+    async function handleGenerateCdkBatch(event) {
+      event.preventDefault();
+      const payload = {
+        batchName: document.getElementById('cdk-batch-name').value.trim(),
+        count: Number(document.getElementById('cdk-batch-count').value),
+        grantProjects: Number(document.getElementById('cdk-grant-projects').value),
+        grantApiTokens: Number(document.getElementById('cdk-grant-tokens').value),
+        grantCredits: Number(document.getElementById('cdk-grant-credits').value),
+        minTrustLevel: Number(document.getElementById('cdk-min-tl').value),
+        requireLinuxdo: document.getElementById('cdk-req-linuxdo').checked,
+        onePerBatchPerUser: document.getElementById('cdk-one-per-user').checked,
+        codeType: document.getElementById('cdk-code-type').value,
+      };
+      const res = await fetch('/api/admin/cdks/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showBanner('admin-alert', data.message || data.error || 'CDK generation failed', true);
+        return;
+      }
+      document.getElementById('cdk-generated-textarea').value = (data.codes || []).join('\n');
+      document.getElementById('cdk-generated-output-wrap').classList.remove('hidden');
+      showBanner('admin-alert', `Generated ${data.count} codes for batch "${data.batchName}".`, false);
+      await loadAdminCdkBatches();
+    }
+
+    function copyCdkBatchTextarea() {
+      const val = document.getElementById('cdk-generated-textarea').value;
+      if (val) {
+        navigator.clipboard.writeText(val);
+        showBanner('admin-alert', 'Copied 1-per-line CDK list to clipboard for cdk.linux.do!', false);
+      }
+    }
+
+    async function loadAdminCdkBatches() {
+      const box = document.getElementById('adm-cdk-batches-list');
+      const res = await fetch('/api/admin/cdks');
+      if (!res.ok) return;
+      const data = await res.json();
+      const batches = data.batches || [];
+      if (batches.length === 0) {
+        box.textContent = 'No CDK batches issued yet.';
+        return;
+      }
+      box.innerHTML = batches.map(b => `
+        <div class="p-3 rounded-lg border border-slate-800 bg-slate-900/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <div class="font-semibold text-white">${escHtml(b.batchName)} <span class="font-mono text-[11px] text-slate-400">(${escHtml(b.batchId)})</span></div>
+            <div class="text-[11px] text-slate-400">
+              Unused: <strong class="text-emerald-400">${b.unusedCodes}</strong> / ${b.totalCodes}
+              · Grants: +${b.grantProjects} Proj, +${b.grantApiTokens} Keys, +${b.grantCredits} Credits
+              ${b.requireLinuxdo ? `· Linux.do TL≥${b.minTrustLevel}` : '· Any Auth'}
+            </div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <a href="/api/admin/cdks/export?batchId=${encodeURIComponent(b.batchId)}&format=txt" target="_blank"
+              class="px-2.5 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-[11px] font-medium">
+              Export .txt (cdk.linux.do)
+            </a>
+            <a href="/api/admin/cdks/export?batchId=${encodeURIComponent(b.batchId)}&format=csv" target="_blank"
+              class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px]">
+              .csv
+            </a>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function loadAdminUsers() {
+      const wrap = document.getElementById('adm-users-table-wrap');
+      const q = (document.getElementById('adm-user-search')?.value || '').trim();
+      const res = await fetch(`/api/admin/users?q=${encodeURIComponent(q)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const users = data.users || [];
+      if (users.length === 0) {
+        wrap.innerHTML = '<div class="py-6 text-center text-slate-500">No accounts found.</div>';
+        return;
+      }
+      wrap.innerHTML = `
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="border-b border-slate-800 text-[11px] uppercase text-slate-400">
+              <th class="py-2 pr-3">Account / Linux.do</th>
+              <th class="py-2 px-2">Max Projects</th>
+              <th class="py-2 px-2">Max API Keys</th>
+              <th class="py-2 px-2">Query Credits</th>
+              <th class="py-2 px-2">Role</th>
+              <th class="py-2 px-2">Status</th>
+              <th class="py-2 pl-2 text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800/70">
+            ${users.map(u => `
+              <tr>
+                <td class="py-2.5 pr-3">
+                  <div class="font-medium text-white">${escHtml(u.email || '(Linux.do only)')}</div>
+                  <div class="text-[11px] text-slate-500 font-mono">
+                    ${u.linuxdoId ? `@${escHtml(u.linuxdoUsername)} (TL${u.linuxdoTrustLevel}) · ` : ''}Used: ${u.quotas.usedProjects}P / ${u.quotas.usedApiTokens}K / ${u.quotas.usedQueries}Q
+                  </div>
+                </td>
+                <td class="py-2 px-2">
+                  <input type="number" id="u-proj-${escHtml(u.id)}" value="${u.quotas.maxProjects}" min="-1"
+                    class="w-20 bg-slate-900 border border-slate-800 rounded px-2 py-1 text-white font-mono">
+                </td>
+                <td class="py-2 px-2">
+                  <input type="number" id="u-tok-${escHtml(u.id)}" value="${u.quotas.maxApiTokens}" min="-1"
+                    class="w-20 bg-slate-900 border border-slate-800 rounded px-2 py-1 text-white font-mono">
+                </td>
+                <td class="py-2 px-2">
+                  <input type="number" id="u-cred-${escHtml(u.id)}" value="${u.quotas.queryCredits}" min="-1"
+                    class="w-24 bg-slate-900 border border-slate-800 rounded px-2 py-1 text-white font-mono">
+                </td>
+                <td class="py-2 px-2">
+                  <select id="u-role-${escHtml(u.id)}" class="bg-slate-900 border border-slate-800 rounded px-2 py-1 text-white">
+                    <option value="user" ${u.role === 'user' ? 'selected' : ''}>user</option>
+                    <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>admin</option>
+                  </select>
+                </td>
+                <td class="py-2 px-2">
+                  <select id="u-stat-${escHtml(u.id)}" class="bg-slate-900 border border-slate-800 rounded px-2 py-1 text-white">
+                    <option value="active" ${u.status === 'active' ? 'selected' : ''}>active</option>
+                    <option value="disabled" ${u.status === 'disabled' ? 'selected' : ''}>disabled</option>
+                  </select>
+                </td>
+                <td class="py-2 pl-2 text-right">
+                  <button type="button" data-uid="${escHtml(u.id)}" onclick="saveAdminUserRow(this.dataset.uid)"
+                    class="px-3 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white font-semibold transition">
+                    Save
+                  </button>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    async function saveAdminUserRow(uid) {
+      const payload = {
+        maxProjects: Number(document.getElementById(`u-proj-${uid}`).value),
+        maxApiTokens: Number(document.getElementById(`u-tok-${uid}`).value),
+        queryCredits: Number(document.getElementById(`u-cred-${uid}`).value),
+        role: document.getElementById(`u-role-${uid}`).value,
+        status: document.getElementById(`u-stat-${uid}`).value,
+      };
+      const res = await fetch(`/api/admin/users/${encodeURIComponent(uid)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        showBanner('admin-alert', `Updated quota allocation for account ${uid.slice(0, 8)}...`, false);
+        await loadAdminUsers();
+      } else {
+        const d = await res.json().catch(() => ({}));
+        showBanner('admin-alert', d.error || 'Failed to update account quota', true);
+      }
+    }
+
+    function handleAuthRedirectParams() {
+      const params = new URLSearchParams(window.location.search);
+      const authState = params.get('auth');
+      const authErr = params.get('auth_error');
+      if (authState === 'need_invite') {
+        switchTab('account');
+        document.getElementById('linuxdo-pending-banner')?.classList.remove('hidden');
+        document.getElementById('pending-linuxdo-username').textContent = params.get('linuxdo_user') || 'LINUX DO User';
+      } else if (authState === 'success') {
+        switchTab('account');
+        showBanner('account-alert', 'Signed in with LINUX DO!', false);
+        window.history.replaceState({}, '', window.location.pathname);
+      } else if (authErr) {
+        switchTab('account');
+        showBanner('account-alert', `OAuth Error: ${authErr}`, true);
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    }
+
     // Init
     checkHealth();
     updateActiveTokenDisplay();
     populateSnippets();
     refreshTokensList();
+    refreshAccountPortal();
+    handleAuthRedirectParams();
   </script>
 </body>
 </html>

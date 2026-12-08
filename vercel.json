@@ -37,6 +37,16 @@
       "memory": 256,
       "maxDuration": 15,
       "excludeFiles": "{node_modules/.pnpm/{onnxruntime*,@huggingface*,@lancedb*,@img*,sharp*,apache-arrow*,@nv876620*}/**,node_modules/{onnxruntime*,@huggingface,@lancedb,@img,sharp,@nv876620-design}/**,{packages,tests,benchmarks,docs}/**}"
+    },
+    "api/auth.ts": {
+      "memory": 256,
+      "maxDuration": 15,
+      "excludeFiles": "{node_modules/.pnpm/{onnxruntime*,@huggingface*,@lancedb*,@img*,sharp*,apache-arrow*,@nv876620*}/**,node_modules/{onnxruntime*,@huggingface,@lancedb,@img,sharp,@nv876620-design}/**,{packages,tests,benchmarks,docs}/**}"
+    },
+    "api/admin.ts": {
+      "memory": 256,
+      "maxDuration": 15,
+      "excludeFiles": "{node_modules/.pnpm/{onnxruntime*,@huggingface*,@lancedb*,@img*,sharp*,apache-arrow*,@nv876620*}/**,node_modules/{onnxruntime*,@huggingface,@lancedb,@img,sharp,@nv876620-design}/**,{packages,tests,benchmarks,docs}/**}"
     }
   },
   "routes": [
@@ -59,6 +69,14 @@
     {
       "src": "/api/tokens(/.*)?",
       "dest": "/api/tokens.ts"
+    },
+    {
+      "src": "/api/auth(/.*)?",
+      "dest": "/api/auth.ts"
+    },
+    {
+      "src": "/api/admin(/.*)?",
+      "dest": "/api/admin.ts"
     },
     {
       "src": "/api/search",

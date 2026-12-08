@@ -993,10 +993,95 @@ export function isRateLimiterConfigured(): boolean {
  * 获取 Google OAuth 配置
  */
 export function getGoogleOAuthConfig(): { clientId: string; clientSecret: string } | null {
-  const clientId = process.env.GOOGLE_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const clientId = getRuntimeConfigValue('GOOGLE_CLIENT_ID')?.trim();
+  const clientSecret = getRuntimeConfigValue('GOOGLE_CLIENT_SECRET')?.trim();
   if (!clientId || !clientSecret) return null;
   return { clientId, clientSecret };
+}
+
+/**
+ * 获取 Linux.do Connect OAuth2 配置（https://connect.linux.do）
+ */
+export interface LinuxDoOAuthEnvConfig {
+  clientId: string;
+  clientSecret: string;
+  redirectUri?: string;
+  authorizeUrl: string;
+  tokenUrl: string;
+  userInfoUrl: string;
+}
+
+export function getLinuxDoOAuthConfig(): LinuxDoOAuthEnvConfig | null {
+  const clientId = getRuntimeConfigValue('LINUXDO_CLIENT_ID')?.trim();
+  const clientSecret = getRuntimeConfigValue('LINUXDO_CLIENT_SECRET')?.trim();
+  if (!clientId || !clientSecret) return null;
+  const redirectUri = getRuntimeConfigValue('LINUXDO_REDIRECT_URI')?.trim() || undefined;
+  const authorizeUrl =
+    getRuntimeConfigValue('LINUXDO_AUTHORIZE_URL')?.trim() ||
+    'https://connect.linux.do/oauth2/authorize';
+  const tokenUrl =
+    getRuntimeConfigValue('LINUXDO_TOKEN_URL')?.trim() || 'https://connect.linux.do/oauth2/token';
+  const userInfoUrl =
+    getRuntimeConfigValue('LINUXDO_USERINFO_URL')?.trim() || 'https://connect.linux.do/api/user';
+  return {
+    clientId,
+    clientSecret,
+    redirectUri,
+    authorizeUrl,
+    tokenUrl,
+    userInfoUrl,
+  };
+}
+
+/**
+ * 获取邮件验证（Resend HTTPS API）配置
+ */
+export function getResendEmailConfig(): { apiKey: string; from: string; apiUrl: string } | null {
+  const apiKey = getRuntimeConfigValue('RESEND_API_KEY')?.trim();
+  if (!apiKey) return null;
+  const from = getRuntimeConfigValue('ACE_EMAIL_FROM')?.trim() || 'ACE <onboarding@resend.dev>';
+  const apiUrl = getRuntimeConfigValue('RESEND_API_URL')?.trim() || 'https://api.resend.com/emails';
+  return { apiKey, from, apiUrl };
+}
+
+/**
+ * 获取新注册账户的默认配额（默认每个账户允许 5 个项目、5 个 API Key、1000 次查询额度）
+ */
+export function getAccountQuotaDefaults(): {
+  maxProjects: number;
+  maxApiTokens: number;
+  queryCredits: number;
+} {
+  const parseQuota = (raw: string | undefined, fallback: number): number => {
+    if (!raw || !raw.trim()) return fallback;
+    const parsed = Number.parseInt(raw.trim(), 10);
+    if (!Number.isFinite(parsed) || parsed < -1) return fallback;
+    return parsed;
+  };
+  return {
+    maxProjects: parseQuota(getRuntimeConfigValue('ACE_DEFAULT_MAX_PROJECTS'), 5),
+    maxApiTokens: parseQuota(getRuntimeConfigValue('ACE_DEFAULT_MAX_API_TOKENS'), 5),
+    queryCredits: parseQuota(getRuntimeConfigValue('ACE_DEFAULT_QUERY_CREDITS'), 1000),
+  };
+}
+
+/**
+ * 获取站点公开基础 URL（用于拼装 OAuth 回调地址）
+ */
+export function getPublicBaseUrl(): string | null {
+  const explicit =
+    getRuntimeConfigValue('ACE_PUBLIC_URL')?.trim() ||
+    getRuntimeConfigValue('PUBLIC_BASE_URL')?.trim();
+  if (explicit) return explicit.replace(/\/+$/, '');
+  const vercelUrl =
+    getRuntimeConfigValue('VERCEL_PROJECT_PRODUCTION_URL')?.trim() ||
+    getRuntimeConfigValue('VERCEL_URL')?.trim();
+  if (vercelUrl) {
+    return vercelUrl.startsWith('http')
+      ? vercelUrl.replace(/\/+$/, '')
+      : `https://${vercelUrl.replace(/\/+$/, '')}`;
+  }
+  return null;
 }
 
 /**

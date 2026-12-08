@@ -5,6 +5,7 @@ import {
   checkEmbeddingEnv,
   checkRerankerEnv,
   getBootstrapApiTokens,
+  getLinuxDoOAuthConfig,
   isRateLimiterConfigured,
   isSupabaseMode,
 } from '../src/config.js';
@@ -115,6 +116,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           bootstrapToken: getBootstrapApiTokens().length > 0,
           embeddingsConfigured: checkEmbeddingEnv().isValid,
           rerankerConfigured: checkRerankerEnv().isValid,
+          authProviders: {
+            email: true,
+            linuxdo: Boolean(getLinuxDoOAuthConfig()),
+          },
         },
         timestamp: new Date().toISOString(),
       }),

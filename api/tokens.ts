@@ -1,7 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { Request } from 'express';
 import '../src/config.js';
-import { verifyRequestAuth } from '../src/mcp/sseAuth.js';
+import {
+  issueAccountApiToken,
+  QuotaExceededError,
+  resolveBearerIdentityAsync,
+} from '../src/account/quotaGuard.js';
+import { getAccountStore } from '../src/account/storage.js';
 import { writeSecurityAuditEvent } from '../src/security/auditLog.js';
 import { applyApiSecurityHeaders } from '../src/security/httpSecurity.js';
 import { checkRateLimit } from '../src/security/rateLimit.js';
@@ -21,15 +25,6 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
   res.end(JSON.stringify(payload));
-}
-
-function getAuthenticatedUser(req: IncomingMessage): { userId: string; tokenId: string } | null {
-  const authorization = req.headers.authorization;
-  if (!authorization || !/^Bearer\s+\S+$/i.test(authorization)) return null;
-
-  // Deliberately require the Authorization header; query-string tokens leak through
-  // browser history, reverse-proxy logs, and analytics.
-  return verifyRequestAuth(req as unknown as Request);
 }
 
 async function parseBody(req: IncomingMessage & { body?: unknown }): Promise<CreateTokenBody> {
@@ -60,7 +55,8 @@ export default async function handler(
     return;
   }
 
-  const auth = getAuthenticatedUser(req);
+  const store = getAccountStore();
+  const auth = await resolveBearerIdentityAsync(req.headers.authorization, store);
   if (!auth) {
     await writeSecurityAuditEvent({
       surface: 'token_api',
@@ -156,6 +152,32 @@ export default async function handler(
     }
 
     try {
+      if (!auth.isBootstrap && auth.account) {
+        const issued = await issueAccountApiToken(store, {
+          accountId: auth.account.id,
+          description: description || undefined,
+          expiresInDays,
+        });
+        await writeSecurityAuditEvent({
+          surface: 'token_api',
+          action: 'token_create',
+          outcome: 'success',
+          reason: 'authentication_succeeded',
+          actorId: auth.userId,
+        });
+        sendJson(res, 201, {
+          success: true,
+          token: issued.token,
+          tokenId: issued.id,
+          tokenPrefix: issued.tokenPrefix,
+          userId: auth.userId,
+          description: description || undefined,
+          createdAt: issued.createdAt,
+          expiresAt: issued.expiresAt,
+        });
+        return;
+      }
+
       const { createToken } = await import('../src/auth/tokenManager.js');
       const createdAt = Date.now();
       const created = createToken({
@@ -179,7 +201,15 @@ export default async function handler(
         createdAt,
         expiresAt: expiresInDays ? createdAt + expiresInDays * 24 * 60 * 60 * 1000 : null,
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof QuotaExceededError) {
+        sendJson(res, error.statusCode, {
+          error: error.code,
+          message: error.message,
+          ...(error.details ?? {}),
+        });
+        return;
+      }
       sendJson(res, 500, { error: 'TOKEN_CREATION_FAILED' });
     }
     return;
@@ -194,6 +224,28 @@ export default async function handler(
       }
     }
     try {
+      if (!auth.isBootstrap && auth.account) {
+        const accountTokens = await store.listApiTokens(auth.account.id);
+        const tokens = accountTokens.map((t) => ({
+          id: t.id,
+          tokenPrefix: t.tokenPrefix,
+          userId: t.accountId,
+          description: t.description ?? undefined,
+          createdAt: t.createdAt,
+          expiresAt: t.expiresAt ?? undefined,
+          lastUsedAt: t.lastUsedAt ?? undefined,
+        }));
+        await writeSecurityAuditEvent({
+          surface: 'token_api',
+          action: 'token_list',
+          outcome: 'success',
+          reason: 'token_listed',
+          actorId: auth.userId,
+        });
+        sendJson(res, 200, { success: true, tokens });
+        return;
+      }
+
       const { listTokens } = await import('../src/auth/tokenManager.js');
       const tokens = listTokens(auth.userId);
       await writeSecurityAuditEvent({
@@ -219,8 +271,14 @@ export default async function handler(
     }
 
     try {
-      const { revokeToken } = await import('../src/auth/tokenManager.js');
-      const success = revokeToken(requestedTokenId, auth.userId);
+      let success = false;
+      if (!auth.isBootstrap && auth.account) {
+        success = await store.revokeApiToken(requestedTokenId, auth.account.id);
+      }
+      if (!success) {
+        const { revokeToken } = await import('../src/auth/tokenManager.js');
+        success = revokeToken(requestedTokenId, auth.userId);
+      }
       await writeSecurityAuditEvent({
         surface: 'token_api',
         action: 'token_revoke',

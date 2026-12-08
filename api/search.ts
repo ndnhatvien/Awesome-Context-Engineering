@@ -1,7 +1,15 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { Request } from 'express';
-import { verifyHeaderAuth } from '../src/mcp/sseAuth.js';
+import path from 'node:path';
 import '../src/config.js';
+import {
+  consumeQueryCreditIfRequired,
+  detectByokRequest,
+  ensureProjectSlotAndResolveStorageId,
+  QuotaExceededError,
+  resolveBearerIdentityAsync,
+} from '../src/account/quotaGuard.js';
+import { runWithAccountContext } from '../src/account/requestContext.js';
+import { getAccountStore } from '../src/account/storage.js';
 import { applyRequestOverrides } from '../src/cloud/overrides.js';
 import { type RequestConfigOverrides, runWithRequestConfig } from '../src/cloud/requestConfig.js';
 import { isSupabaseMode } from '../src/config.js';
@@ -41,7 +49,8 @@ export default async function handler(
     return;
   }
 
-  const auth = verifyHeaderAuth(req as unknown as Request);
+  const store = getAccountStore();
+  const auth = await resolveBearerIdentityAsync(req.headers.authorization, store);
   if (!auth) {
     await writeSecurityAuditEvent({
       surface: 'search_api',
@@ -196,6 +205,36 @@ export default async function handler(
       return;
     }
 
+    const isByok = detectByokRequest(req.headers, payload);
+    let resolvedStorageProjectId: string | undefined;
+    if (!auth.isBootstrap && auth.account) {
+      try {
+        const cloudMode = isSupabaseMode() && !path.isAbsolute(repoPath);
+        resolvedStorageProjectId = await ensureProjectSlotAndResolveStorageId(store, {
+          accountId: auth.account.id,
+          projectSlug: repoPath.trim(),
+          displayName: repoPath.trim(),
+          cloudNamespace: cloudMode,
+        });
+        await consumeQueryCreditIfRequired(store, auth.account.id, { isByok });
+      } catch (quotaErr) {
+        if (quotaErr instanceof QuotaExceededError) {
+          res.statusCode = quotaErr.statusCode;
+          res.setHeader('Content-Type', 'application/json');
+          res.setHeader('Cache-Control', 'no-store');
+          res.end(
+            JSON.stringify({
+              error: quotaErr.code,
+              message: quotaErr.message,
+              ...(quotaErr.details ?? {}),
+            }),
+          );
+          return;
+        }
+        throw quotaErr;
+      }
+    }
+
     const url = (req.url || '').split('?')[0];
     const isRawMode = url.includes('/codebase-retrieval-raw') || payload.response_mode === 'raw';
     const responseMode = isRawMode
@@ -203,13 +242,25 @@ export default async function handler(
       : (payload.response_mode as 'overview' | 'raw' | 'skeleton' | undefined) || 'overview';
 
     const result = await runWithRequestConfig(requestOverrides, () =>
-      handleCodebaseRetrieval({
-        repo_path: repoPath,
-        information_request: query,
-        technical_terms: technicalTerms,
-        cost_aware_ranking: Boolean(payload.cost_aware_ranking ?? true),
-        response_mode: responseMode,
-      }),
+      runWithAccountContext(
+        {
+          accountId: auth.userId,
+          tokenId: auth.tokenId,
+          role: auth.account?.role ?? 'user',
+          isByok,
+          isBootstrap: auth.isBootstrap,
+          quotaPrechecked: true,
+          resolvedStorageProjectId,
+        },
+        () =>
+          handleCodebaseRetrieval({
+            repo_path: repoPath,
+            information_request: query,
+            technical_terms: technicalTerms,
+            cost_aware_ranking: Boolean(payload.cost_aware_ranking ?? true),
+            response_mode: responseMode,
+          }),
+      ),
     );
 
     const text = result.content?.[0]?.text || '';

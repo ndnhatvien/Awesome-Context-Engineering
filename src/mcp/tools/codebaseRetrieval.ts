@@ -499,6 +499,36 @@ export async function handleCodebaseRetrieval(
   const retrievalTarget = resolveRetrievalTarget(repo_path, isSupabaseMode());
   const normalizedRepoPath = retrievalTarget.normalizedRepoPath;
 
+  // 多租户项目配额与查询额度守卫（对已绑定的普通账户生效，兼容 Bootstrap 与本地 CLI）
+  const { getActiveAccountContext } = await import('../../account/requestContext.js');
+  const accountCtx = getActiveAccountContext();
+  let effectiveProjectId = retrievalTarget.projectId;
+  if (accountCtx && !accountCtx.isBootstrap) {
+    if (accountCtx.quotaPrechecked) {
+      if (!retrievalTarget.shouldEnsureLocalIndex && accountCtx.resolvedStorageProjectId) {
+        effectiveProjectId = accountCtx.resolvedStorageProjectId;
+      }
+    } else {
+      const { consumeQueryCreditIfRequired, ensureProjectSlotAndResolveStorageId } = await import(
+        '../../account/quotaGuard.js'
+      );
+      const { getAccountStore } = await import('../../account/storage.js');
+      const store = getAccountStore();
+      const resolvedStorageId = await ensureProjectSlotAndResolveStorageId(store, {
+        accountId: accountCtx.accountId,
+        projectSlug: retrievalTarget.projectId,
+        displayName: normalizedRepoPath,
+        cloudNamespace: !retrievalTarget.shouldEnsureLocalIndex,
+      });
+      await consumeQueryCreditIfRequired(store, accountCtx.accountId, {
+        isByok: accountCtx.isByok,
+      });
+      if (!retrievalTarget.shouldEnsureLocalIndex) {
+        effectiveProjectId = resolvedStorageId;
+      }
+    }
+  }
+
   const responseMode = response_mode ?? 'overview';
   const rawTopN = Math.min(Math.max(raw_top_n ?? DEFAULT_RAW_TOP_N, 1), MAX_RAW_TOP_N);
   const normalizedFilterConfig = normalizeFilePathFilterConfig({
@@ -549,8 +579,8 @@ export async function handleCodebaseRetrieval(
   const { resetRerankerClient } = await import('../../api/reranker.js');
   resetRerankerClient();
 
-  // 1. 生成项目 ID（本地为路径哈希，云端逻辑仓库直接使用 project_id）
-  const projectId = retrievalTarget.projectId;
+  // 1. 生成项目 ID（本地为路径哈希，云端多租户账户自动隔离为 acct_<accountId>::<project_id>）
+  const projectId = effectiveProjectId;
 
   // 2. 本地仓库确保已索引；云端逻辑 project_id 直接查询远端向量库
   if (retrievalTarget.shouldEnsureLocalIndex) {

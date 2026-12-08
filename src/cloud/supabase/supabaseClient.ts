@@ -150,6 +150,44 @@ export class SupabaseClient {
   }
 
   /**
+   * Updates rows matching filter criteria in a PostgREST table.
+   */
+  async update<T>(
+    table: string,
+    values: Record<string, unknown>,
+    queryParams: Record<string, string>,
+  ): Promise<T[]> {
+    const searchParams = new URLSearchParams(queryParams);
+    const url = `${this.baseUrl}/rest/v1/${table}?${searchParams.toString()}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    timer.unref?.();
+
+    try {
+      const response = await fetchPinnedHttps(
+        url,
+        {
+          method: 'PATCH',
+          headers: this.getHeaders({ Prefer: 'return=representation' }),
+          body: JSON.stringify(values),
+          signal: controller.signal,
+          redirect: 'error',
+        },
+        { allowQuery: true },
+      );
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`Supabase update '${table}' failed (${response.status}): ${errorText}`);
+      }
+
+      return (await response.json()) as T[];
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
    * Deletes rows matching criteria from a PostgREST table.
    */
   async delete(table: string, queryParams: Record<string, string>): Promise<void> {

@@ -13,6 +13,7 @@ import express, { type Express, type Request, type Response } from 'express';
 import session from 'express-session';
 import passport from 'passport';
 import { Strategy as GoogleStrategy } from 'passport-google-oauth20';
+import { handleAdminHttpRequest, handleAuthHttpRequest } from '../account/httpHandlers.js';
 import {
   generateSessionToken,
   getAdminAuthConfig,
@@ -320,6 +321,14 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
       }
     }
     next();
+  });
+
+  // Mount unified multi-account Auth (Email + Linux.do + CDK) and Admin Quota APIs
+  app.use('/api/auth', (req: Request, res: Response) => {
+    void handleAuthHttpRequest(req, res);
+  });
+  app.use('/api/admin', (req: Request, res: Response) => {
+    void handleAdminHttpRequest(req, res);
   });
 
   // Apply MCP/Agent/Token authentication middleware (skip public/dashboard endpoints)

@@ -1,8 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { Request } from 'express';
-import { verifyHeaderAuth } from '../src/mcp/sseAuth.js';
 import '../src/config.js';
 import { ZodError } from 'zod';
+import {
+  detectByokRequest,
+  QuotaExceededError,
+  resolveBearerIdentityAsync,
+} from '../src/account/quotaGuard.js';
+import { runWithAccountContext } from '../src/account/requestContext.js';
+import { getAccountStore } from '../src/account/storage.js';
 import { applyRequestOverrides } from '../src/cloud/overrides.js';
 import { type RequestConfigOverrides, runWithRequestConfig } from '../src/cloud/requestConfig.js';
 import {
@@ -58,7 +63,10 @@ export default async function handler(
   }
 
   // GET discovery metadata is public; all JSON-RPC operations require identity.
-  const auth = req.method === 'POST' ? verifyHeaderAuth(req as unknown as Request) : null;
+  const auth =
+    req.method === 'POST'
+      ? await resolveBearerIdentityAsync(req.headers.authorization, getAccountStore())
+      : null;
   if (req.method === 'POST' && !auth) {
     await writeSecurityAuditEvent({
       surface: 'mcp_api',
@@ -232,11 +240,40 @@ export default async function handler(
         }
 
         let toolResult: McpToolCallResult = { content: [] };
+        const isByok = detectByokRequest(req.headers, toolArgs);
         try {
           await runWithRequestConfig(requestOverrides, async () => {
-            toolResult = await dispatchMcpToolCall(toolName, toolArgs);
+            await runWithAccountContext(
+              {
+                accountId: auth?.userId ?? 'anonymous',
+                tokenId: auth?.tokenId,
+                role: auth?.account?.role ?? 'user',
+                isByok,
+                isBootstrap: auth?.isBootstrap ?? true,
+              },
+              async () => {
+                toolResult = await dispatchMcpToolCall(toolName, toolArgs);
+              },
+            );
           });
         } catch (err) {
+          if (err instanceof QuotaExceededError) {
+            res.statusCode = err.statusCode;
+            res.setHeader('Content-Type', 'application/json');
+            res.setHeader('Cache-Control', 'no-store');
+            res.end(
+              JSON.stringify({
+                jsonrpc: '2.0',
+                id,
+                error: {
+                  code: -32004,
+                  message: err.message,
+                  data: { error: err.code, ...(err.details ?? {}) },
+                },
+              }),
+            );
+            return;
+          }
           if (err instanceof ZodError) {
             res.statusCode = 400;
             res.setHeader('Content-Type', 'application/json');
