@@ -1,6 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
+  "build": {
+    "env": {
+      "ONNXRUNTIME_NODE_INSTALL": "skip"
+    }
+  },
   "git": {
     "deploymentEnabled": {
       "dependabot/**": false

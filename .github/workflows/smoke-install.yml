@@ -10,6 +10,8 @@ jobs:
   smoke-install:
     name: Node 22 · ${{ matrix.pm }}
     runs-on: ubuntu-24.04
+    env:
+      ONNXRUNTIME_NODE_INSTALL: skip
     strategy:
       fail-fast: false
       matrix:

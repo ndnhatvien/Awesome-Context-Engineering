@@ -124,9 +124,36 @@ jobs:
           VER: ${{ steps.rel.outputs.ver }}
 
       - name: Publish packages (plugins first, then main)
+        id: pub
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
         run: |
           set -euo pipefail
           VER="${{ steps.rel.outputs.ver }}"
+
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            # Clear empty _authToken injected by setup-node so npm does not fail with ENEEDAUTH or block OIDC
+            npm config delete //registry.npmjs.org/:_authToken >/dev/null 2>&1 || true
+
+            if [ "$EVENT_NAME" = "push" ] && [ "$REF_TYPE" != "tag" ]; then
+              echo "Skip npm publish on branch push: secrets.NPM_TOKEN is not configured."
+              {
+                echo "### ⏭️ Skipped Automatic npm Publish"
+                echo "- Build and full test suite succeeded."
+                echo "- \`NPM_TOKEN\` is not configured in GitHub Repository Secrets, so branch-push auto-publishing was skipped."
+                echo "- To enable publishing, add \`NPM_TOKEN\` under **Settings → Secrets and variables → Actions** (or push a \`v*\` tag / run \`workflow_dispatch\` after configuring npm OIDC Trusted Publishing)."
+              } >> "$GITHUB_STEP_SUMMARY"
+              echo "published=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            echo "NPM_TOKEN not set; attempting npm OIDC Trusted Publishing (--provenance) for explicit release..."
+          else
+            echo "Preflight: verify npm publish identity"
+            npm whoami
+          fi
 
           PACKAGE_NAMES=(
             "@nv876620-design/ace-lang-typescript"
@@ -142,9 +169,6 @@ jobs:
             "@nv876620-design/ace-lang-all"
             "@nv876620-design/ace-recall"
           )
-
-          echo "Preflight: verify npm publish identity"
-          npm whoami
 
           for pkg in "${PACKAGE_NAMES[@]}"; do
             if npm view "$pkg@$VER" version >/dev/null 2>&1; then
@@ -188,10 +212,10 @@ jobs:
           publish_if_needed "@nv876620-design/ace-lang-all" "packages/lang-all"
 
           publish_if_needed "@nv876620-design/ace-recall" "."
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          echo "published=true" >> "$GITHUB_OUTPUT"
 
       - name: Commit version bump and push tag
+        if: steps.pub.outputs.published == 'true'
         env:
           TAG: ${{ steps.rel.outputs.tag }}
           VER: ${{ steps.rel.outputs.ver }}
@@ -214,7 +238,7 @@ jobs:
           fi
 
       - name: Create GitHub Release
-        if: startsWith(steps.rel.outputs.tag, 'v')
+        if: steps.pub.outputs.published == 'true' && startsWith(steps.rel.outputs.tag, 'v')
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.rel.outputs.tag }}
