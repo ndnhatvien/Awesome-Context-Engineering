@@ -27,3 +27,10 @@ allowBuilds:
   tree-sitter-swift: true
   tree-sitter-typescript: true
   unrs-resolver: true
+
+# 强制升级存在高危/严重安全公告的传递依赖至已修复补丁版本
+overrides:
+  'cross-spawn@>=7.0.0 <7.1.1': '>=7.1.1'
+  'fast-uri@>=3.0.0 <3.1.7': '>=3.1.7'
+  'path-to-regexp@>=8.0.0 <8.4.0': '>=8.4.0'
+  'picomatch@>=4.0.0 <4.0.4': '>=4.0.4'
