@@ -312,10 +312,42 @@ function isValidEmailFormat(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
+function isMissingAccountSchemaError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /PGRST205|42P01|Could not find the table|relation\s+"?ace_/i.test(msg);
+}
+
+function handleUnexpectedAccountHttpError(res: ServerResponse, err: unknown): void {
+  if (res.writableEnded) return;
+  if (isMissingAccountSchemaError(err)) {
+    sendJson(res, 503, {
+      error: 'ACCOUNT_SCHEMA_NOT_INITIALIZED',
+      message:
+        'Supabase account tables are not initialized yet. Run supabase/migrations/20261210_account_auth_cdk_quotas.sql in your Supabase SQL Editor.',
+    });
+    return;
+  }
+  sendJson(res, 500, {
+    error: 'INTERNAL_SERVER_ERROR',
+    message: 'An unexpected error occurred while processing the request.',
+  });
+}
+
 /**
  * 处理 /api/auth/* 用户注册、邮箱登录、Linux.do OAuth2、CDK 兑换、项目槽位与个人 Key 管理
  */
 export async function handleAuthHttpRequest(
+  req: IncomingMessage & { body?: unknown },
+  res: ServerResponse,
+): Promise<void> {
+  try {
+    await handleAuthHttpRequestInner(req, res);
+  } catch (err) {
+    handleUnexpectedAccountHttpError(res, err);
+  }
+}
+
+async function handleAuthHttpRequestInner(
   req: IncomingMessage & { body?: unknown },
   res: ServerResponse,
 ): Promise<void> {
@@ -344,9 +376,27 @@ export async function handleAuthHttpRequest(
 
   // GET /api/auth/providers
   if (method === 'GET' && (subPath === 'providers' || subPath === '')) {
-    const settings = await store.getSystemSettings();
     const defaults = getAccountQuotaDefaults();
+    let schemaReady = true;
+    let settings = {
+      registrationEnabled: true,
+      inviteRequired: false,
+      emailVerificationRequired: false,
+      defaultMaxProjects: defaults.maxProjects,
+      defaultMaxApiTokens: defaults.maxApiTokens,
+      defaultQueryCredits: defaults.queryCredits,
+    };
+    try {
+      settings = await store.getSystemSettings();
+    } catch (err) {
+      if (isMissingAccountSchemaError(err)) {
+        schemaReady = false;
+      } else {
+        throw err;
+      }
+    }
     sendJson(res, 200, {
+      schemaReady,
       registrationEnabled: settings.registrationEnabled,
       inviteRequired: settings.inviteRequired,
       emailVerificationRequired: settings.emailVerificationRequired,
@@ -568,6 +618,7 @@ export async function handleAuthHttpRequest(
       });
       return;
     } catch (err) {
+      if (isMissingAccountSchemaError(err)) throw err;
       const errCode = (err as Error).message || 'REGISTRATION_FAILED';
       const status =
         errCode === 'EMAIL_ALREADY_EXISTS'
@@ -934,6 +985,7 @@ export async function handleAuthHttpRequest(
       });
       return;
     } catch (err) {
+      if (isMissingAccountSchemaError(err)) throw err;
       if (err instanceof QuotaExceededError) {
         sendJson(res, err.statusCode, {
           error: err.code,
@@ -965,6 +1017,17 @@ export async function handleAuthHttpRequest(
  * 处理 /api/admin/* 管理后台接口（系统策略、每账户项目/Token/额度分配、Linux.do CDK 批次生成与导出）
  */
 export async function handleAdminHttpRequest(
+  req: IncomingMessage & { body?: unknown },
+  res: ServerResponse,
+): Promise<void> {
+  try {
+    await handleAdminHttpRequestInner(req, res);
+  } catch (err) {
+    handleUnexpectedAccountHttpError(res, err);
+  }
+}
+
+async function handleAdminHttpRequestInner(
   req: IncomingMessage & { body?: unknown },
   res: ServerResponse,
 ): Promise<void> {

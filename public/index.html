@@ -2551,6 +2551,13 @@
         if (ldHint && !authProvidersMeta.linuxdoEnabled) {
           ldHint.innerHTML = 'Set <code class="text-amber-300 font-mono">LINUXDO_CLIENT_ID</code> &amp; <code class="text-amber-300 font-mono">LINUXDO_CLIENT_SECRET</code> in environment to enable Linux.do OAuth.';
         }
+        if (authProvidersMeta.schemaReady === false) {
+          showBanner(
+            'account-alert',
+            'Database schema pending: run supabase/migrations/20261210_account_auth_cdk_quotas.sql in your Supabase SQL Editor to enable persistent accounts.',
+            true
+          );
+        }
         setAuthFormMode(currentAuthMode);
       } catch {}
     }

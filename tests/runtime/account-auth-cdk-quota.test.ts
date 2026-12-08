@@ -970,6 +970,70 @@ test('Task 6/8: Express createHttpServerApp mounts /api/auth/* and /api/admin/* 
   }
 });
 
+test('Task 6/8: Graceful degradation when Supabase migration tables (PGRST205) are not yet initialized', async () => {
+  const { __setAccountStoreForTest } = await import('../../src/account/storage.js');
+  const authHandler = (await import('../../api/auth.js')).default;
+  const { EventEmitter } = await import('node:events');
+
+  const unmigratedStore: any = new Proxy(
+    {},
+    {
+      get() {
+        return async () => {
+          throw new Error(
+            "Supabase PostgREST PGRST205: Could not find the table 'public.ace_system_settings' in the schema cache",
+          );
+        };
+      },
+    },
+  );
+
+  const invoke = async (method: string, url: string, body?: unknown) => {
+    const req = new EventEmitter() as any;
+    req.method = method;
+    req.url = url;
+    req.headers = {
+      host: 'localhost',
+      ...(body ? { 'content-type': 'application/json' } : {}),
+    };
+    req.body = body;
+    let raw = '';
+    const res: any = {
+      statusCode: 200,
+      headers: {},
+      setHeader(k: string, v: string) {
+        this.headers[k.toLowerCase()] = v;
+      },
+      getHeader(k: string) {
+        return this.headers[k.toLowerCase()];
+      },
+      end(c?: string) {
+        raw += c || '';
+      },
+    };
+    await authHandler(req, res);
+    return { status: res.statusCode, json: JSON.parse(raw) };
+  };
+
+  try {
+    __setAccountStoreForTest(unmigratedStore);
+    const prov = await invoke('GET', '/api/auth/providers');
+    assert.equal(prov.status, 200);
+    assert.equal(prov.json.schemaReady, false);
+    assert.equal(prov.json.defaults.maxProjects, 5);
+
+    const reg = await invoke('POST', '/api/auth/register', {
+      email: 'a@b.com',
+      password: 'Password#1234',
+    });
+    assert.equal(reg.status, 503);
+    assert.equal(reg.json.error, 'ACCOUNT_SCHEMA_NOT_INITIALIZED');
+  } finally {
+    __setAccountStoreForTest(null);
+  }
+});
+
+
 
 
 
