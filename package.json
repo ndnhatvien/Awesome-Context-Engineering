@@ -27,6 +27,12 @@
   "engines": {
     "node": ">=20 <25"
   },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": ">=10 <12"
+    }
+  },
   "scripts": {
     "build": "tsup src/index.ts --format esm --dts --out-dir dist --sourcemap --clean",
     "build:release": "tsup src/index.ts --format esm --dts --out-dir dist --clean",

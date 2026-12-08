@@ -12,6 +12,7 @@ import type * as lancedb from '@lancedb/lancedb';
 import { SupabaseVectorStore } from '../cloud/supabase/index.js';
 import { getSupabaseConfig, isSupabaseMode } from '../config.js';
 import { logger } from '../utils/logger.js';
+import { importLocalOnlyModule } from '../utils/optionalImport.js';
 import { getProjectDataDir, getProjectVectorDir } from '../utils/paths.js';
 
 export const DELETE_BATCH_SIZE = 500;
@@ -90,7 +91,10 @@ export class VectorStore {
       fs.mkdirSync(projectDir, { recursive: true });
     }
 
-    const lancedbModule = await import('@lancedb/lancedb');
+    const lancedbModule = await importLocalOnlyModule<typeof import('@lancedb/lancedb')>(
+      '@lancedb/lancedb',
+      'configure SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY for Serverless deployments',
+    );
     this.db = await lancedbModule.connect(this.dbPath);
 
     // 获取或创建 chunks 表
@@ -415,7 +419,10 @@ export class VectorStore {
       const indices = await this.table.listIndices();
       const hasPathIndex = indices.some((idx) => idx.columns.includes('file_path'));
       if (!hasPathIndex) {
-        const lancedbModule = await import('@lancedb/lancedb');
+        const lancedbModule = await importLocalOnlyModule<typeof import('@lancedb/lancedb')>(
+          '@lancedb/lancedb',
+          'configure SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY for Serverless deployments',
+        );
         await this.table.createIndex('file_path', { config: lancedbModule.Index.btree() });
       }
     } catch (err) {

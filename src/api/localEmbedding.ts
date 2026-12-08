@@ -15,6 +15,7 @@ import type {
 import { getHuggingFaceEndpoint, type LocalEmbeddingConfig } from '../config.js';
 import { getLocalModelDefinition, type LocalModelDefinition } from '../models/catalog.js';
 import { getLocalModelDir, isLocalModelInstalled, type ModelProgress } from '../models/index.js';
+import { importLocalOnlyModule } from '../utils/optionalImport.js';
 import type { EmbeddingProvider, EmbeddingResult } from './embedding.js';
 
 type InputKind = 'query' | 'document';
@@ -60,7 +61,10 @@ export async function loadLocalModel(
   definition: LocalModelDefinition,
   options: LocalModelLoadOptions,
 ): Promise<LoadedLocalModel> {
-  const transformers = await import('@huggingface/transformers');
+  const transformers = await importLocalOnlyModule<typeof import('@huggingface/transformers')>(
+    '@huggingface/transformers',
+    'configure EMBEDDINGS_BASE_URL and EMBEDDINGS_API_KEY for Serverless deployments',
+  );
   const cacheDir = getLocalModelDir(definition.id);
   const remoteHost = getModelHost();
   transformers.env.allowRemoteModels = !options.localFilesOnly;

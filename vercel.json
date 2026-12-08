@@ -11,22 +11,22 @@
     "api/mcp.ts": {
       "memory": 1024,
       "maxDuration": 60,
-      "excludeFiles": "{node_modules/**/{onnxruntime-*,@huggingface,@lancedb,@img,sharp}/**,tests/**,benchmarks/**,docs/**}"
+      "excludeFiles": "{node_modules/.pnpm/{onnxruntime*,@huggingface*,@lancedb*,@img*,sharp*,apache-arrow*,@nv876620*}/**,node_modules/{onnxruntime*,@huggingface,@lancedb,@img,sharp,@nv876620-design}/**,{packages,tests,benchmarks,docs}/**}"
     },
     "api/search.ts": {
       "memory": 1024,
       "maxDuration": 60,
-      "excludeFiles": "{node_modules/**/{onnxruntime-*,@huggingface,@lancedb,@img,sharp}/**,tests/**,benchmarks/**,docs/**}"
+      "excludeFiles": "{node_modules/.pnpm/{onnxruntime*,@huggingface*,@lancedb*,@img*,sharp*,apache-arrow*,@nv876620*}/**,node_modules/{onnxruntime*,@huggingface,@lancedb,@img,sharp,@nv876620-design}/**,{packages,tests,benchmarks,docs}/**}"
     },
     "api/health.ts": {
       "memory": 256,
       "maxDuration": 10,
-      "excludeFiles": "{node_modules/**/{onnxruntime-*,@huggingface,@lancedb,@img,sharp}/**,tests/**,benchmarks/**,docs/**}"
+      "excludeFiles": "{node_modules/.pnpm/{onnxruntime*,@huggingface*,@lancedb*,@img*,sharp*,apache-arrow*,@nv876620*}/**,node_modules/{onnxruntime*,@huggingface,@lancedb,@img,sharp,@nv876620-design}/**,{packages,tests,benchmarks,docs}/**}"
     },
     "api/tokens.ts": {
       "memory": 256,
       "maxDuration": 15,
-      "excludeFiles": "{node_modules/**/{onnxruntime-*,@huggingface,@lancedb,@img,sharp}/**,tests/**,benchmarks/**,docs/**}"
+      "excludeFiles": "{node_modules/.pnpm/{onnxruntime*,@huggingface*,@lancedb*,@img*,sharp*,apache-arrow*,@nv876620*}/**,node_modules/{onnxruntime*,@huggingface,@lancedb,@img,sharp,@nv876620-design}/**,{packages,tests,benchmarks,docs}/**}"
     }
   },
   "routes": [
