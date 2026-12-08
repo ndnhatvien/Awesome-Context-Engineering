@@ -1,25 +1,46 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
+  "git": {
+    "deploymentEnabled": {
+      "dependabot/**": false
+    }
+  },
   "functions": {
     "api/mcp.ts": {
       "memory": 1024,
-      "maxDuration": 60
+      "maxDuration": 60,
+      "excludeFiles": "{node_modules/.pnpm/onnxruntime-*,node_modules/.pnpm/@huggingface*,node_modules/.pnpm/@lancedb*,node_modules/.pnpm/@img*,node_modules/.pnpm/sharp*,node_modules/onnxruntime-*,node_modules/@huggingface/**,node_modules/@lancedb/**,node_modules/@img/**,node_modules/sharp/**,tests/**,benchmarks/**,docs/**}"
     },
     "api/search.ts": {
       "memory": 1024,
-      "maxDuration": 60
+      "maxDuration": 60,
+      "excludeFiles": "{node_modules/.pnpm/onnxruntime-*,node_modules/.pnpm/@huggingface*,node_modules/.pnpm/@lancedb*,node_modules/.pnpm/@img*,node_modules/.pnpm/sharp*,node_modules/onnxruntime-*,node_modules/@huggingface/**,node_modules/@lancedb/**,node_modules/@img/**,node_modules/sharp/**,tests/**,benchmarks/**,docs/**}"
     },
     "api/health.ts": {
       "memory": 256,
-      "maxDuration": 10
+      "maxDuration": 10,
+      "excludeFiles": "{node_modules/.pnpm/onnxruntime-*,node_modules/.pnpm/@huggingface*,node_modules/.pnpm/@lancedb*,node_modules/.pnpm/@img*,node_modules/.pnpm/sharp*,node_modules/onnxruntime-*,node_modules/@huggingface/**,node_modules/@lancedb/**,node_modules/@img/**,node_modules/sharp/**,tests/**,benchmarks/**,docs/**}"
     },
     "api/tokens.ts": {
       "memory": 256,
-      "maxDuration": 15
+      "maxDuration": 15,
+      "excludeFiles": "{node_modules/.pnpm/onnxruntime-*,node_modules/.pnpm/@huggingface*,node_modules/.pnpm/@lancedb*,node_modules/.pnpm/@img*,node_modules/.pnpm/sharp*,node_modules/onnxruntime-*,node_modules/@huggingface/**,node_modules/@lancedb/**,node_modules/@img/**,node_modules/sharp/**,tests/**,benchmarks/**,docs/**}"
     }
   },
   "routes": [
+    {
+      "src": "/(.*)",
+      "headers": {
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+        "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
+        "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+      },
+      "continue": true
+    },
     {
       "src": "/api/mcp",
       "dest": "/api/mcp.ts"
@@ -114,37 +135,6 @@
     {
       "src": "/(.*)",
       "dest": "/api/health.ts"
-    }
-  ],
-  "headers": [
-    {
-      "source": "/(.*)",
-      "headers": [
-        {
-          "key": "X-Content-Type-Options",
-          "value": "nosniff"
-        },
-        {
-          "key": "X-Frame-Options",
-          "value": "DENY"
-        },
-        {
-          "key": "Referrer-Policy",
-          "value": "strict-origin-when-cross-origin"
-        },
-        {
-          "key": "Permissions-Policy",
-          "value": "camera=(), microphone=(), geolocation=()"
-        },
-        {
-          "key": "Strict-Transport-Security",
-          "value": "max-age=63072000; includeSubDomains; preload"
-        },
-        {
-          "key": "Content-Security-Policy",
-          "value": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
-        }
-      ]
     }
   ]
 }

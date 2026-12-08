@@ -31,13 +31,16 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm biome check ./src ./api --max-diagnostics=100
+      - name: Type check
+        run: pnpm tsc --noEmit
+      - name: Build
+        run: |
+          pnpm build
+          pnpm -r --filter='!./packages/lang-all' build
+          pnpm --filter='./packages/lang-all' build
       - name: Focused security regression suite
         run: pnpm run test:security
       - name: Full regression suite
         run: pnpm test
-      - name: Type check
-        run: pnpm tsc --noEmit
-      - name: Build
-        run: pnpm build
-      - name: Lint
-        run: pnpm biome check ./src --max-diagnostics=100

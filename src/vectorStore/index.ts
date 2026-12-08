@@ -8,7 +8,7 @@
  */
 
 import fs from 'node:fs';
-import * as lancedb from '@lancedb/lancedb';
+import type * as lancedb from '@lancedb/lancedb';
 import { SupabaseVectorStore } from '../cloud/supabase/index.js';
 import { getSupabaseConfig, isSupabaseMode } from '../config.js';
 import { logger } from '../utils/logger.js';
@@ -90,7 +90,8 @@ export class VectorStore {
       fs.mkdirSync(projectDir, { recursive: true });
     }
 
-    this.db = await lancedb.connect(this.dbPath);
+    const lancedbModule = await import('@lancedb/lancedb');
+    this.db = await lancedbModule.connect(this.dbPath);
 
     // 获取或创建 chunks 表
     const tableNames = await this.db.tableNames();
@@ -414,7 +415,8 @@ export class VectorStore {
       const indices = await this.table.listIndices();
       const hasPathIndex = indices.some((idx) => idx.columns.includes('file_path'));
       if (!hasPathIndex) {
-        await this.table.createIndex('file_path', { config: lancedb.Index.btree() });
+        const lancedbModule = await import('@lancedb/lancedb');
+        await this.table.createIndex('file_path', { config: lancedbModule.Index.btree() });
       }
     } catch (err) {
       const error = err as { message?: string };
