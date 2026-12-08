@@ -8,7 +8,8 @@ preferWorkspacePackages: true
 allowBuilds:
   better-sqlite3: true
   esbuild: true
-  onnxruntime-node: true
+  # CPU 预编译二进制已随 npm 包内置；禁用 postinstall 避免 Linux CI/Serverless 从 NuGet 拉取数 GB CUDA 12 依赖
+  onnxruntime-node: false
   protobufjs: true
   sharp: true
   tree-sitter: true

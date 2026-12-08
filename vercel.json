@@ -1,7 +1,17 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
+  "framework": null,
+  "buildCommand": "",
+  "outputDirectory": "public",
   "installCommand": "ONNXRUNTIME_NODE_INSTALL=skip pnpm install --frozen-lockfile",
+  "publishContainerImages": false,
+  "build": {
+    "env": {
+      "ONNXRUNTIME_NODE_INSTALL": "skip",
+      "ONNXRUNTIME_NODE_INSTALL_CUDA": "skip"
+    }
+  },
   "git": {
     "deploymentEnabled": {
       "dependabot/**": false

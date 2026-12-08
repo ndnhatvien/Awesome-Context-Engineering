@@ -1,0 +1,6 @@
+Dockerfile
+Dockerfile.*
+Containerfile
+Containerfile.*
+.dockerignore
+fly.toml
