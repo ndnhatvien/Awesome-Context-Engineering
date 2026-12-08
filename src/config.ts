@@ -1009,6 +1009,7 @@ export interface LinuxDoOAuthEnvConfig {
   authorizeUrl: string;
   tokenUrl: string;
   userInfoUrl: string;
+  oidcDiscoveryUrl?: string;
   usePkce?: boolean;
 }
 
@@ -1024,6 +1025,9 @@ export function getLinuxDoOAuthConfig(): LinuxDoOAuthEnvConfig | null {
     getRuntimeConfigValue('LINUXDO_TOKEN_URL')?.trim() || 'https://connect.linux.do/oauth2/token';
   const userInfoUrl =
     getRuntimeConfigValue('LINUXDO_USERINFO_URL')?.trim() || 'https://connect.linux.do/api/user';
+  const oidcDiscoveryUrl =
+    getRuntimeConfigValue('LINUXDO_OIDC_DISCOVERY_URL')?.trim() ||
+    'https://connect.linux.do/.well-known/openid-configuration';
   const usePkce = getRuntimeConfigValue('LINUXDO_USE_PKCE')?.trim().toLowerCase() === 'true';
   return {
     clientId,
@@ -1032,6 +1036,7 @@ export function getLinuxDoOAuthConfig(): LinuxDoOAuthEnvConfig | null {
     authorizeUrl,
     tokenUrl,
     userInfoUrl,
+    oidcDiscoveryUrl,
     usePkce,
   };
 }

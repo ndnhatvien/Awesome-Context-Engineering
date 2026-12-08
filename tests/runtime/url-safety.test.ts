@@ -45,6 +45,17 @@ test('provider URL validation requires HTTPS and an allowed hostname', async () 
     await validateOutboundProviderUrl('https://api.openai.com/v1', { lookup }),
     'https://api.openai.com/v1',
   );
+  for (const authEndpoint of [
+    'https://connect.linux.do/oauth2/token',
+    'https://connect.linux.do/api/user',
+    'https://connect.linux.do/.well-known/openid-configuration',
+    'https://api.resend.com/emails',
+  ]) {
+    assert.equal(
+      await validateOutboundProviderUrl(authEndpoint, { lookup }),
+      authEndpoint,
+    );
+  }
 });
 
 test('provider URL validation rejects DNS answers that include any non-public address', async () => {

@@ -60,7 +60,10 @@ export async function issueEmailVerificationOtp(
         signal: AbortSignal.timeout(10_000),
         redirect: 'error',
       },
-      { allowQuery: false },
+      {
+        allowQuery: false,
+        allowedHosts: ['api.resend.com', new URL(resend.apiUrl).hostname],
+      },
     );
     if (!res.ok) {
       throw new Error(`EMAIL_DELIVERY_FAILED (${res.status})`);

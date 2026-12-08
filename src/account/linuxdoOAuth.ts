@@ -116,6 +116,11 @@ export async function exchangeLinuxDoCodeAndFetchUser(params: {
     form.set('code_verifier', params.codeVerifier);
   }
 
+  const tokenHost = new URL(params.config.tokenUrl).hostname;
+  const userInfoHost = new URL(params.config.userInfoUrl).hostname;
+  const oauthAllowedHosts = [...new Set(['connect.linux.do', tokenHost, userInfoHost])];
+  const ua = 'ACE-OAuth2-Client/0.2.0';
+
   // 默认使用标准 client_secret_post（避免同时携带 Basic 头与表单凭据触发 RFC 6749 §2.3 冲突），401 时自动回退 Basic
   let tokenRes = await fetchPinnedHttps(
     params.config.tokenUrl,
@@ -124,12 +129,13 @@ export async function exchangeLinuxDoCodeAndFetchUser(params: {
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
         Accept: 'application/json',
+        'User-Agent': ua,
       },
       body: form.toString(),
       signal: AbortSignal.timeout(15_000),
       redirect: 'error',
     },
-    { allowQuery: true },
+    { allowQuery: true, allowedHosts: oauthAllowedHosts },
   );
 
   if (tokenRes.status === 401) {
@@ -152,12 +158,13 @@ export async function exchangeLinuxDoCodeAndFetchUser(params: {
           'Content-Type': 'application/x-www-form-urlencoded',
           Accept: 'application/json',
           Authorization: `Basic ${basicCreds}`,
+          'User-Agent': ua,
         },
         body: basicForm.toString(),
         signal: AbortSignal.timeout(15_000),
         redirect: 'error',
       },
-      { allowQuery: true },
+      { allowQuery: true, allowedHosts: oauthAllowedHosts },
     );
   }
 
@@ -184,11 +191,12 @@ export async function exchangeLinuxDoCodeAndFetchUser(params: {
       headers: {
         Authorization: `Bearer ${tokenJson.access_token}`,
         Accept: 'application/json',
+        'User-Agent': ua,
       },
       signal: AbortSignal.timeout(15_000),
       redirect: 'error',
     },
-    { allowQuery: true },
+    { allowQuery: true, allowedHosts: oauthAllowedHosts },
   );
 
   if (!userRes.ok) {

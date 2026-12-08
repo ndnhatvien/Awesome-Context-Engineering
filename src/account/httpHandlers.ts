@@ -458,13 +458,22 @@ async function handleAuthHttpRequestInner(
       schemaReady = false;
       storageStatus = classifyAccountStorageError(err);
     }
+    const ldCfg = getLinuxDoOAuthConfig();
     sendJson(res, 200, {
       schemaReady,
       storageStatus,
       registrationEnabled: settings.registrationEnabled,
       inviteRequired: settings.inviteRequired,
       emailVerificationRequired: settings.emailVerificationRequired,
-      linuxdoEnabled: Boolean(getLinuxDoOAuthConfig()),
+      linuxdoEnabled: Boolean(ldCfg),
+      linuxdoEndpoints: {
+        authorizeUrl: ldCfg?.authorizeUrl ?? 'https://connect.linux.do/oauth2/authorize',
+        tokenUrl: ldCfg?.tokenUrl ?? 'https://connect.linux.do/oauth2/token',
+        userInfoUrl: ldCfg?.userInfoUrl ?? 'https://connect.linux.do/api/user',
+        oidcDiscoveryUrl:
+          ldCfg?.oidcDiscoveryUrl ?? 'https://connect.linux.do/.well-known/openid-configuration',
+        callbackUrl: ldCfg?.redirectUri ?? `${deriveRequestOrigin(req)}/api/auth/linuxdo/callback`,
+      },
       emailOtpDeliveryConfigured: Boolean(getResendEmailConfig()),
       defaults: {
         maxProjects: settings.defaultMaxProjects ?? defaults.maxProjects,
