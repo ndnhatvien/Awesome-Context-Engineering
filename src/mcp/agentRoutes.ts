@@ -837,9 +837,8 @@ export function createAgentRoutes(): Router {
       });
     }
 
-    const requestedTimeout = typeof timeout_ms === 'number' && Number.isFinite(timeout_ms)
-      ? timeout_ms
-      : 30000;
+    const requestedTimeout =
+      typeof timeout_ms === 'number' && Number.isFinite(timeout_ms) ? timeout_ms : 30000;
     const timeout = Math.min(Math.max(requestedTimeout, 1000), 120000); // 1s ~ 120s
     const startTime = Date.now();
 
@@ -849,8 +848,10 @@ export function createAgentRoutes(): Router {
     if (!isSelfDispatch && (typeof target_url !== 'string' || target_url.length > 2048)) {
       return res.status(400).json({ error: 'INVALID_REMOTE_TARGET' });
     }
-    if (target_token !== undefined &&
-        (typeof target_token !== 'string' || target_token.length > 8192)) {
+    if (
+      target_token !== undefined &&
+      (typeof target_token !== 'string' || target_token.length > 8192)
+    ) {
       return res.status(400).json({ error: 'INVALID_REMOTE_CREDENTIAL' });
     }
 
@@ -936,7 +937,7 @@ export function createAgentRoutes(): Router {
         headers.Authorization = `Bearer ${target_token}`;
       }
 
-      let response: Response;
+      let response: globalThis.Response;
       try {
         response = await fetchPinnedHttps(target_url as string, {
           method: 'POST',

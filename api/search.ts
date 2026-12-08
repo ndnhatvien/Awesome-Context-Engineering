@@ -19,10 +19,14 @@ export default async function handler(
   req: IncomingMessage & { body?: unknown },
   res: ServerResponse,
 ): Promise<void> {
-  if (!applyApiSecurityHeaders(req, res, {
-    methods: 'GET, POST, OPTIONS',
-    headers: 'Content-Type, Authorization, apikey, x-embeddings-api-key, x-embeddings-base-url, x-embeddings-model, x-embeddings-dimensions, x-rerank-api-key, x-rerank-base-url, x-rerank-model, x-supabase-url, x-supabase-key, x-supabase-service-role-key',
-  })) return;
+  if (
+    !applyApiSecurityHeaders(req, res, {
+      methods: 'GET, POST, OPTIONS',
+      headers:
+        'Content-Type, Authorization, apikey, x-embeddings-api-key, x-embeddings-base-url, x-embeddings-model, x-embeddings-dimensions, x-rerank-api-key, x-rerank-base-url, x-rerank-model, x-supabase-url, x-supabase-key, x-supabase-service-role-key',
+    })
+  )
+    return;
 
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;

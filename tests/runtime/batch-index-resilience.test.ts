@@ -9,8 +9,11 @@ import { EmbeddingCache } from '../../src/api/embeddingCache.js';
 import type { ProcessedChunk } from '../../src/chunking/types.js';
 import { batchUpsert, closeDb, getFilesNeedingVectorIndex, initDb } from '../../src/db/index.js';
 import { Indexer, splitIntoChunkBatches } from '../../src/indexer/index.js';
+import { setPinnedFetchTransportForTests } from '../../src/security/pinnedFetch.js';
 import { logger } from '../../src/utils/logger.js';
 import { getProjectDataDir } from '../../src/utils/paths.js';
+
+setPinnedFetchTransportForTests((input, init) => globalThis.fetch(input, init));
 
 const testCacheBaseDir = fsSync.mkdtempSync(path.join(os.tmpdir(), 'cr-resilience-cache-'));
 

@@ -1,6 +1,6 @@
-import type { LookupFunction } from 'node:dns';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { request as httpsRequest } from 'node:https';
+import type { LookupFunction } from 'node:net';
 import type { UrlSafetyOptions } from './urlSafety.js';
 import { resolveOutboundProviderUrl } from './urlSafety.js';
 

@@ -41,10 +41,13 @@ export default async function handler(
   req: IncomingMessage & { body?: unknown },
   res: ServerResponse,
 ): Promise<void> {
-  if (!applyApiSecurityHeaders(req, res, {
-    methods: 'GET, POST, DELETE, OPTIONS',
-    headers: 'Content-Type, Authorization',
-  })) return;
+  if (
+    !applyApiSecurityHeaders(req, res, {
+      methods: 'GET, POST, DELETE, OPTIONS',
+      headers: 'Content-Type, Authorization',
+    })
+  )
+    return;
 
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;
@@ -108,8 +111,7 @@ export default async function handler(
     try {
       body = await parseBody(req);
     } catch (error) {
-      const code =
-        error instanceof RequestBodyError ? error.code : (error as Error).message;
+      const code = error instanceof RequestBodyError ? error.code : (error as Error).message;
       sendJson(res, code === 'PAYLOAD_TOO_LARGE' ? 413 : 400, {
         error: code === 'PAYLOAD_TOO_LARGE' ? code : 'INVALID_REQUEST_BODY',
       });

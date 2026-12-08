@@ -26,6 +26,9 @@ import {
   generateCommitMessageSchema,
 } from '../../src/mcp/tools/index.js';
 import type { ContextPack } from '../../src/search/types.js';
+import { setPinnedFetchTransportForTests } from '../../src/security/pinnedFetch.js';
+
+setPinnedFetchTransportForTests((input, init) => globalThis.fetch(input, init));
 
 // 为 serverless 端测试配置确定性限流桩
 process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';

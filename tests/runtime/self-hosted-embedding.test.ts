@@ -14,6 +14,9 @@ import {
   getRerankerConfig,
   isLoopbackUrl,
 } from '../../src/config.js';
+import { setPinnedFetchTransportForTests } from '../../src/security/pinnedFetch.js';
+
+setPinnedFetchTransportForTests((input, init) => globalThis.fetch(input, init));
 
 const MANAGED_ENV_KEYS = [
   'EMBEDDINGS_PROVIDER',

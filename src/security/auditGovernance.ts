@@ -155,7 +155,8 @@ export function verifySecurityAuditCheckpoint(
     secret.length < 32 ||
     secret === process.env.ACE_AUDIT_ACTOR_HMAC_KEY ||
     !/^[a-f0-9]{64}$/.test(checkpoint.signature)
-  ) return false;
+  )
+    return false;
   const { signature, ...unsigned } = checkpoint;
   const expected = createHmac('sha256', secret).update(checkpointSigningPayload(unsigned)).digest();
   const supplied = Buffer.from(signature, 'hex');

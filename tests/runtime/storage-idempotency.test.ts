@@ -24,6 +24,9 @@ import {
   closeAllVectorStores,
   VectorStore,
 } from '../../src/vectorStore/index.js';
+import { setPinnedFetchTransportForTests } from '../../src/security/pinnedFetch.js';
+
+setPinnedFetchTransportForTests((input, init) => globalThis.fetch(input, init));
 
 function makeChunkRecord(
   filePath: string,
