@@ -51,7 +51,7 @@ export async function hashScryptPassword(password: string): Promise<string> {
  */
 export async function verifyScryptPassword(password: string, storedHash: string): Promise<boolean> {
   try {
-    if (!storedHash || !storedHash.startsWith('scrypt$')) return false;
+    if (!storedHash?.startsWith('scrypt$')) return false;
     const parts = storedHash.split('$');
     if (parts.length !== 6) return false;
 

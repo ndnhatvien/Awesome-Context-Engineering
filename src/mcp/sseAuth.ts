@@ -141,7 +141,7 @@ export function requireHeaderAuth(req: Request, res: Response, next: NextFunctio
       resolveBearerIdentityAsync(authHeader, getAccountStore()),
     )
     .then((resolved) => {
-      if (!resolved || !resolved.userId) {
+      if (!resolved?.userId) {
         logger.warn({ path: req.path }, 'Unauthenticated request to header-protected endpoint');
         res.status(401).json({
           error: 'Unauthorized',
@@ -276,7 +276,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
     }
   }
 
-  if (!auth || !auth.userId) {
+  if (!auth?.userId) {
     logger.warn({ path: req.path }, 'Unauthenticated request to protected endpoint');
     res.status(401).json({
       error: 'Unauthorized',
@@ -294,7 +294,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
 export function getAuthUser(req: Request): { userId: string; tokenId: string } | null {
   const auth = (req as AuthenticatedRequest).auth;
 
-  if (!auth || !auth.userId) {
+  if (!auth?.userId) {
     return null;
   }
 

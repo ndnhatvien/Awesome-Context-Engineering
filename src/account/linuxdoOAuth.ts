@@ -257,7 +257,7 @@ export async function processLinuxDoAuthenticatedProfile(params: {
       throw new Error('LINUXDO_ID_ALREADY_BOUND');
     }
     const target = await store.getAccountById(params.bindAccountId);
-    if (!target || target.status !== 'active') {
+    if (target?.status !== 'active') {
       throw new Error('ACCOUNT_NOT_AVAILABLE');
     }
     const updated = await store.updateAccount(target.id, {
@@ -346,7 +346,7 @@ export async function completePendingLinuxDoRegistration(params: {
     params.pendingToken,
     params.sessionSecret,
   );
-  if (!claims || !claims.linuxdoId) {
+  if (!claims?.linuxdoId) {
     throw new Error('PENDING_LINUXDO_SESSION_EXPIRED');
   }
   const code = params.inviteCode.trim().toUpperCase();

@@ -1069,4 +1069,4 @@ function generateSimpleDiff(filePath: string, oldContent: string, newContent: st
 }
 
 // 导出辅助函数用于测试
-export { checkToolSafety, isToolRevoked, revokedToolsMap, getSessionId };
+export { checkToolSafety, getSessionId, isToolRevoked, revokedToolsMap };

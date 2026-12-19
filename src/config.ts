@@ -209,7 +209,7 @@ function resolveProfile<T extends string>(
  * 自建本地服务默认允许免 API Key 调用。
  */
 export function isLoopbackUrl(rawUrl: string | undefined): boolean {
-  if (!rawUrl || !rawUrl.trim()) {
+  if (!rawUrl?.trim()) {
     return false;
   }
   try {
@@ -1085,7 +1085,7 @@ export function getAccountQuotaDefaults(): {
   queryCredits: number;
 } {
   const parseQuota = (raw: string | undefined, fallback: number): number => {
-    if (!raw || !raw.trim()) return fallback;
+    if (!raw?.trim()) return fallback;
     const parsed = Number.parseInt(raw.trim(), 10);
     if (!Number.isFinite(parsed) || parsed < -1) return fallback;
     return parsed;

@@ -552,7 +552,7 @@ class JsonBackedLocalAccountStore implements AccountStore {
     if (!token) return null;
     if (token.expiresAt && now > token.expiresAt) return null;
     const account = this.state.accounts.find((a) => a.id === token.accountId);
-    if (!account || account.status !== 'active') return null;
+    if (account?.status !== 'active') return null;
     token.lastUsedAt = now;
     this.persist();
     return { token: { ...token }, account: { ...account } };
@@ -590,7 +590,7 @@ class JsonBackedLocalAccountStore implements AccountStore {
     options?: { exempt?: boolean },
   ): Promise<{ allowed: boolean; remainingCredits: number; usedQueries: number }> {
     const account = this.state.accounts.find((a) => a.id === accountId);
-    if (!account || account.status !== 'active') {
+    if (account?.status !== 'active') {
       return { allowed: false, remainingCredits: 0, usedQueries: 0 };
     }
     if (options?.exempt || account.queryCredits === -1) {
@@ -1437,7 +1437,7 @@ export class SupabaseAccountStore implements AccountStore {
     if (r.expires_at !== null && now > Number(r.expires_at)) return null;
 
     const account = await this.getAccountById(r.account_id);
-    if (!account || account.status !== 'active') return null;
+    if (account?.status !== 'active') return null;
 
     await this.client.update('ace_api_tokens', { last_used_at: now }, { id: `eq.${r.id}` });
     return {
@@ -1507,7 +1507,7 @@ export class SupabaseAccountStore implements AccountStore {
     options?: { exempt?: boolean },
   ): Promise<{ allowed: boolean; remainingCredits: number; usedQueries: number }> {
     const account = await this.getAccountById(accountId);
-    if (!account || account.status !== 'active') {
+    if (account?.status !== 'active') {
       return { allowed: false, remainingCredits: 0, usedQueries: 0 };
     }
     const now = Date.now();

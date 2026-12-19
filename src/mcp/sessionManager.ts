@@ -127,7 +127,7 @@ class SessionManager {
   sendSSE(sessionId: string, event: string, data: unknown): boolean {
     const session = this.sessions.get(sessionId);
 
-    if (!session || !session.sseResponse || !session.isConnected) {
+    if (!session?.sseResponse || !session.isConnected) {
       return false;
     }
 

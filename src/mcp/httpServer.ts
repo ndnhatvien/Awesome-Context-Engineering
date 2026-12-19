@@ -290,7 +290,7 @@ export function createHttpServerApp(_host = '127.0.0.1'): Express {
   });
 
   app.post('/auth/token/regenerate', (req, res) => {
-    if (!req.isAuthenticated || !req.isAuthenticated()) {
+    if (!req.isAuthenticated?.()) {
       return res.status(401).send('Unauthorized');
     }
     const user = req.user as { id: string };

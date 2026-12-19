@@ -241,7 +241,7 @@ async function resolveAuthenticatedWebOrBearerAccount(
   if (!claims) return null;
 
   const account = await store.getAccountById(claims.accountId);
-  if (!account || account.status !== 'active') return null;
+  if (account?.status !== 'active') return null;
   if (account.sessionVersion !== claims.sessionVersion) return null;
   return { account, authMode: 'cookie' };
 }
