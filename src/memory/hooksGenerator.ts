@@ -23,6 +23,12 @@ import { MemoryService } from './MemoryService.js';
 export interface SetupHooksOptions {
   /** 是否同时启用 PreCompact 压缩前快照钩子（默认 false，需显式 opt-in） */
   includePreCompact?: boolean;
+  /** 是否同时启用项目级 PreToolUse Guard Hooks（借鉴 RemGraph/Gortex，拦截大文件全量 Read 与宽泛 grep/rg） */
+  includeGuardHooks?: boolean;
+  /** large-read-guard 允许单次读取的最大行数（默认 250） */
+  maxReadLines?: number;
+  /** large-read-guard 允许单次读取的最大字符数（默认 25000） */
+  maxReadChars?: number;
   /** SessionStart 编译上下文的最大字符预算（默认 4000，约 1050 tokens） */
   maxChars?: number;
   /** PreCompact 单条滚动快照的最大字符预算（默认 600，约 150 tokens） */
@@ -36,7 +42,7 @@ export interface SetupHooksResult {
   hooksDir: string;
   settingsPath: string;
   createdFiles: string[];
-  enabledHooks: Array<'SessionStart' | 'PreCompact'>;
+  enabledHooks: Array<'SessionStart' | 'PreCompact' | 'PreToolUse'>;
   resolvedAceEntry: string;
 }
 
@@ -308,15 +314,159 @@ function isAceHookMatcherEntry(entry: ClaudeHookMatcherEntry, scriptBasename: st
   return false;
 }
 
+function buildLargeReadGuardScript(maxReadLines: number, maxReadChars: number): string {
+  const safeMaxLines = Math.max(50, Math.floor(maxReadLines));
+  const safeMaxChars = Math.max(2000, Math.floor(maxReadChars));
+  return `#!/usr/bin/env node
+/**
+ * ACE Context Engine - Project-Local Large Read Guard (PreToolUse: Read)
+ * 借鉴 RemGraph/Gortex：拦截对仓库内大文件的无切片全量读取，引导使用 ACE skeleton/expand-chunk。
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+const MAX_LINES = ${safeMaxLines};
+const MAX_CHARS = ${safeMaxChars};
+
+async function readStdinText() {
+  if (process.stdin.isTTY) return '';
+  const chunks = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+  }
+  return Buffer.concat(chunks).toString('utf-8');
+}
+
+function deny(reason) {
+  process.stdout.write(
+    JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: reason,
+      },
+    }),
+  );
+}
+
+try {
+  const raw = (await readStdinText()).trim();
+  if (!raw) process.exit(0);
+  const payload = JSON.parse(raw);
+  const input = payload?.tool_input ?? {};
+  const targetFile = typeof input.file_path === 'string' ? input.file_path : '';
+  const limit = typeof input.limit === 'number' ? input.limit : undefined;
+
+  if (!targetFile || (limit !== undefined && limit <= MAX_LINES)) {
+    process.exit(0);
+  }
+
+  const repoRoot = path.resolve(payload?.cwd || process.cwd());
+  const resolved = path.resolve(repoRoot, targetFile);
+  const rel = path.relative(repoRoot, resolved);
+  if (rel.startsWith('..') || path.isAbsolute(rel) || !fs.existsSync(resolved)) {
+    process.exit(0);
+  }
+
+  const stat = fs.statSync(resolved);
+  if (!stat.isFile()) process.exit(0);
+
+  const content = fs.readFileSync(resolved, 'utf-8');
+  const lineCount = content.split(/\\r?\\n/).length;
+  if (lineCount > MAX_LINES || content.length > MAX_CHARS) {
+    const posixRel = rel.replace(/\\\\/g, '/');
+    deny(
+      \`[ACE large-read-guard] "\${posixRel}" has \${lineCount} lines (\${content.length} chars), exceeding the \${MAX_LINES}-line / \${MAX_CHARS}-char budget. Use ACE MCP codebase-retrieval (response_mode: "skeleton") or expand-chunk, or pass Read with limit <= \${MAX_LINES}.\`,
+    );
+  }
+} catch {
+  // 钩子异常时 fail-open，绝不阻断正常会话
+}
+`;
+}
+
+function buildSearchMethodGuardScript(): string {
+  return `#!/usr/bin/env node
+/**
+ * ACE Context Engine - Project-Local Search Method Guard (PreToolUse: Grep|Bash)
+ * 借鉴 RemGraph/Gortex：拦截对仓库源码目录的宽泛 grep/rg 全盘扫描，引导优先使用 ACE codebase-retrieval。
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+async function readStdinText() {
+  if (process.stdin.isTTY) return '';
+  const chunks = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+  }
+  return Buffer.concat(chunks).toString('utf-8');
+}
+
+function deny(reason) {
+  process.stdout.write(
+    JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: reason,
+      },
+    }),
+  );
+}
+
+try {
+  const raw = (await readStdinText()).trim();
+  if (!raw) process.exit(0);
+  const payload = JSON.parse(raw);
+  const toolName = String(payload?.tool_name || '');
+  const input = payload?.tool_input ?? {};
+  const repoRoot = path.resolve(payload?.cwd || process.cwd());
+
+  if (toolName === 'Grep') {
+    const searchPath = typeof input.path === 'string' ? input.path.trim() : '';
+    if (!searchPath) {
+      deny(
+        '[ACE search-method-guard] Broad repo-wide Grep is blocked. Use ACE MCP codebase-retrieval (pair information_request with technical_terms) or scope Grep to a single file.',
+      );
+      process.exit(0);
+    }
+    const resolved = path.resolve(repoRoot, searchPath);
+    const rel = path.relative(repoRoot, resolved);
+    if (!rel.startsWith('..') && !path.isAbsolute(rel) && fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) {
+      deny(
+        \`[ACE search-method-guard] Directory Grep on "\${rel || '.'}" is blocked. Use ACE MCP codebase-retrieval first to save context tokens.\`,
+      );
+    }
+    process.exit(0);
+  }
+
+  if (toolName === 'Bash') {
+    const cmd = typeof input.command === 'string' ? input.command.trim() : '';
+    if (/^(?:rg|ripgrep)\\s+/.test(cmd) || /^grep\\s+-[a-zA-Z]*[rR]/.test(cmd)) {
+      deny(
+        '[ACE search-method-guard] Recursive shell grep/rg sweeps waste context tokens. Use ACE MCP codebase-retrieval instead.',
+      );
+    }
+  }
+} catch {
+  // 钩子异常时 fail-open
+}
+`;
+}
+
 function upsertClaudeHookGroup(
   existingList: unknown,
   scriptBasename: string,
   commandString: string,
+  matcher = '.*',
 ): ClaudeHookMatcherEntry[] {
   const list = Array.isArray(existingList) ? (existingList as ClaudeHookMatcherEntry[]) : [];
   const preserved = list.filter((entry) => !isAceHookMatcherEntry(entry, scriptBasename));
   preserved.push({
-    matcher: '.*',
+    matcher,
     hooks: [
       {
         type: 'command',
@@ -340,6 +490,9 @@ export function setupClaudeCodeHooks(
   const settingsPath = path.join(claudeDir, 'settings.json');
 
   const includePreCompact = Boolean(options.includePreCompact);
+  const includeGuardHooks = Boolean(options.includeGuardHooks);
+  const maxReadLines = options.maxReadLines ?? 250;
+  const maxReadChars = options.maxReadChars ?? 25_000;
   const maxChars = options.maxChars ?? 4000;
   const preCompactMaxChars = options.preCompactMaxChars ?? 600;
   const resolvedAceEntry = resolveAceCliEntryPath(options.aceEntryPath);
@@ -347,7 +500,7 @@ export function setupClaudeCodeHooks(
   fs.mkdirSync(hooksDir, { recursive: true });
 
   const createdFiles: string[] = [];
-  const enabledHooks: Array<'SessionStart' | 'PreCompact'> = ['SessionStart'];
+  const enabledHooks: Array<'SessionStart' | 'PreCompact' | 'PreToolUse'> = ['SessionStart'];
 
   // 1. 生成 session-start.mjs
   const sessionStartScriptPath = path.join(hooksDir, 'session-start.mjs');
@@ -368,6 +521,22 @@ export function setupClaudeCodeHooks(
     );
     createdFiles.push(preCompactScriptPath);
     enabledHooks.push('PreCompact');
+  }
+
+  // 2.5 可选生成项目级 PreToolUse Guard Hooks（Opt-in）
+  if (includeGuardHooks) {
+    const largeReadGuardPath = path.join(hooksDir, 'large-read-guard.mjs');
+    fs.writeFileSync(
+      largeReadGuardPath,
+      buildLargeReadGuardScript(maxReadLines, maxReadChars),
+      'utf-8',
+    );
+    createdFiles.push(largeReadGuardPath);
+
+    const searchMethodGuardPath = path.join(hooksDir, 'search-method-guard.mjs');
+    fs.writeFileSync(searchMethodGuardPath, buildSearchMethodGuardScript(), 'utf-8');
+    createdFiles.push(searchMethodGuardPath);
+    enabledHooks.push('PreToolUse');
   }
 
   // 3. 无损更新并升级 .claude/settings.json 至嵌套 hooks 标准结构
@@ -400,6 +569,22 @@ export function setupClaudeCodeHooks(
       'pre-compact.mjs',
       'node ".claude/hooks/pre-compact.mjs"',
     );
+  }
+
+  if (includeGuardHooks) {
+    let preToolUse = upsertClaudeHookGroup(
+      existingHooks.PreToolUse,
+      'large-read-guard.mjs',
+      'node ".claude/hooks/large-read-guard.mjs"',
+      'Read',
+    );
+    preToolUse = upsertClaudeHookGroup(
+      preToolUse,
+      'search-method-guard.mjs',
+      'node ".claude/hooks/search-method-guard.mjs"',
+      'Grep|Bash',
+    );
+    existingHooks.PreToolUse = preToolUse;
   }
 
   settings.hooks = existingHooks;

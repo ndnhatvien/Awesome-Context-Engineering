@@ -21,7 +21,7 @@ function extractFencedBlocks(markdown: string, lang: 'json' | 'toml'): string[] 
   return blocks;
 }
 
-test('clientConfig: 5 个客户端 x Local/Cloud x Windows/POSIX 配置矩阵全部合法', () => {
+test('clientConfig: 全部支持客户端 x Local/Cloud x Windows/POSIX 配置矩阵全部合法', () => {
   for (const client of SUPPORTED_MCP_CLIENTS) {
     for (const platform of ['win32', 'posix'] as const) {
       // 1. Local 模式
@@ -44,16 +44,22 @@ test('clientConfig: 5 个客户端 x Local/Cloud x Windows/POSIX 配置矩阵全
         }
       } else {
         assert.equal(localCfg.format, 'json');
-        const parsed = JSON.parse(localCfg.content) as {
-          mcpServers: Record<string, { command: string; args: string[] }>;
-        };
-        assert.ok(parsed.mcpServers.ace);
-        if (platform === 'win32') {
-          assert.equal(parsed.mcpServers.ace.command, 'cmd');
-          assert.deepEqual(parsed.mcpServers.ace.args, ['/c', 'ace', 'mcp']);
+        const parsed = JSON.parse(localCfg.content) as Record<string, Record<string, any>>;
+        const containerKey = Object.keys(parsed)[0];
+        const entry = parsed[containerKey]?.ace;
+        assert.ok(entry, `${client} local 配置应包含 ${containerKey}.ace`);
+        if (client === 'opencode') {
+          assert.equal(entry.type, 'local');
+          assert.deepEqual(
+            entry.command,
+            platform === 'win32' ? ['cmd', '/c', 'ace', 'mcp'] : ['ace', 'mcp'],
+          );
+        } else if (platform === 'win32') {
+          assert.equal(entry.command, 'cmd');
+          assert.deepEqual(entry.args, ['/c', 'ace', 'mcp']);
         } else {
-          assert.equal(parsed.mcpServers.ace.command, 'ace');
-          assert.deepEqual(parsed.mcpServers.ace.args, ['mcp']);
+          assert.equal(entry.command, 'ace');
+          assert.deepEqual(entry.args, ['mcp']);
         }
       }
 
@@ -77,11 +83,10 @@ test('clientConfig: 5 个客户端 x Local/Cloud x Windows/POSIX 配置矩阵全
           'x-rerank-api-key': 'RERANK_API_KEY',
         });
       } else {
-        const parsed = JSON.parse(cloudCfg.content) as {
-          mcpServers: Record<string, Record<string, any>>;
-        };
-        const entry = parsed.mcpServers['ace-cloud'];
-        assert.ok(entry);
+        const parsed = JSON.parse(cloudCfg.content) as Record<string, Record<string, any>>;
+        const containerKey = Object.keys(parsed)[0];
+        const entry = parsed[containerKey]?.['ace-cloud'];
+        assert.ok(entry, `${client} cloud 配置应包含 ${containerKey}.ace-cloud`);
         assert.equal(entry.headers.Authorization, 'Bearer ace_test_token_123');
         assert.ok(entry.headers['x-embeddings-api-key']);
         assert.ok(entry.headers['x-rerank-api-key']);
@@ -89,8 +94,11 @@ test('clientConfig: 5 个客户端 x Local/Cloud x Windows/POSIX 配置矩阵全
         if (client === 'windsurf') {
           assert.equal(entry.serverUrl, 'https://ace.example.com/api/mcp');
           assert.equal(entry.url, undefined);
-        } else if (client === 'claude-code') {
+        } else if (client === 'claude-code' || client === 'vscode') {
           assert.equal(entry.type, 'http');
+          assert.equal(entry.url, 'https://ace.example.com/api/mcp');
+        } else if (client === 'opencode') {
+          assert.equal(entry.type, 'remote');
           assert.equal(entry.url, 'https://ace.example.com/api/mcp');
         } else {
           assert.equal(entry.url, 'https://ace.example.com/api/mcp');

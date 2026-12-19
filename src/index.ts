@@ -814,6 +814,10 @@ cli
   .option('--tags <tags>', '标签（逗号分隔）')
   .option('--max-chars <chars>', '上下文最大字符预算', { default: 6000 })
   .option('--pre-compact', 'setup-hooks 时同时启用 PreCompact 压缩前快照钩子')
+  .option(
+    '--guards',
+    'setup-hooks 时同时启用项目级 PreToolUse Guard Hooks（拦截大文件全量 Read 与宽泛 grep/rg）',
+  )
   .option('--iterations <n>', 'benchmark-hooks 采样次数', { default: 5 })
   .option('--json', 'JSON 格式输出')
   .action(
@@ -829,6 +833,7 @@ cli
         tags?: string;
         maxChars?: number;
         preCompact?: boolean;
+        guards?: boolean;
         iterations?: number;
         json?: boolean;
       } = {},
@@ -840,6 +845,7 @@ cli
         if (action === 'setup-hooks') {
           const res = setupClaudeCodeHooks(repoPath, {
             includePreCompact: Boolean(options.preCompact),
+            includeGuardHooks: Boolean(options.guards),
             maxChars: options.maxChars ? Number(options.maxChars) : 4000,
           });
           if (options.json) {
@@ -1064,7 +1070,7 @@ cli
 cli
   .command(
     'mcp-config [client]',
-    '生成或写入客户端 MCP 配置 (claude-code | codex | cursor | windsurf | claude-desktop | all)',
+    '生成或写入客户端 MCP 配置 (claude-code | codex | cursor | windsurf | claude-desktop | vscode | cline | zed | opencode | all)',
   )
   .option('--mode <mode>', '部署模式: local | cloud', { default: 'local' })
   .option('--url <url>', 'Cloud/HTTP MCP 端点 URL')
@@ -1163,6 +1169,183 @@ cli
       }
     },
   );
+
+cli
+  .command(
+    'terms [action] [targetPath]',
+    '管理与校验团队业务术语映射 (.ace/terms.json: list | check)',
+  )
+  .option('--json', 'JSON 格式输出')
+  .action(async (action = 'list', targetPath = '.', options: { json?: boolean } = {}) => {
+    try {
+      const repoPath = path.resolve(targetPath);
+      const { loadDomainTerms, verifyDomainTerms } = await import('./domain/terms.js');
+
+      if (action === 'check') {
+        const report = await verifyDomainTerms(repoPath);
+        if (options.json) {
+          process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+        } else if (!report.exists) {
+          console.log(`ℹ️ 未找到术语配置文件: ${report.configPath}`);
+        } else if (report.valid) {
+          console.log(
+            `✅ Terms Gate 校验通过: ${report.totalTerms} 条术语 / ${report.totalTargets} 个目标全部有效`,
+          );
+        } else {
+          console.error(`❌ Terms Gate 校验发现 ${report.issues.length} 处漂移:`);
+          for (const issue of report.issues) {
+            console.error(`  - "${issue.phrase}" -> ${issue.target}: ${issue.reason}`);
+          }
+        }
+        if (!report.valid) {
+          process.exit(1);
+        }
+        return;
+      }
+
+      const loaded = loadDomainTerms(repoPath);
+      if (options.json) {
+        process.stdout.write(`${JSON.stringify(loaded ?? { entries: [] }, null, 2)}\n`);
+      } else if (!loaded || loaded.entries.length === 0) {
+        console.log('暂无业务术语映射。可在仓库根目录创建 .ace/terms.json 进行声明。');
+      } else {
+        console.log(`\n━━━━ Domain Terms [${loaded.entries.length} entries] ━━━━\n`);
+        for (const entry of loaded.entries) {
+          console.log(`• "${entry.phrase}" -> ${entry.targets.join(', ')}`);
+        }
+        console.log('');
+      }
+    } catch (err) {
+      const error = err as { message?: string; stack?: string };
+      logger.error({ err, stack: error.stack }, `Terms 命令失败: ${error.message}`);
+      process.exit(1);
+    }
+  });
+
+cli
+  .command(
+    'flows [action] [targetPath]',
+    '管理与校验 Git 托管业务流程 (.ace/flows/*.json: list | check | touched)',
+  )
+  .option('--base <ref>', 'touched 对比的 Git 基准引用（默认 HEAD）', { default: 'HEAD' })
+  .option('--json', 'JSON 格式输出')
+  .action(
+    async (action = 'list', targetPath = '.', options: { base?: string; json?: boolean } = {}) => {
+      try {
+        const repoPath = path.resolve(targetPath);
+        const { findTouchedBusinessFlows, loadBusinessFlows, verifyBusinessFlows } = await import(
+          './domain/flows.js'
+        );
+
+        if (action === 'check') {
+          const report = await verifyBusinessFlows(repoPath);
+          if (options.json) {
+            process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+          } else if (!report.exists) {
+            console.log(`ℹ️ 未找到业务流程目录: ${report.flowsDir}`);
+          } else if (report.valid) {
+            console.log(
+              `✅ Business Flows 校验通过: ${report.totalFlows} 条流程 / ${report.totalSteps} 个步骤全部有效`,
+            );
+          } else {
+            console.error(`❌ Business Flows 校验发现 ${report.issues.length} 处漂移:`);
+            for (const issue of report.issues) {
+              console.error(
+                `  - [${issue.flowId}] step#${issue.stepIndex} (${issue.sourceFile}): ${issue.reason}`,
+              );
+            }
+          }
+          if (!report.valid) {
+            process.exit(1);
+          }
+          return;
+        }
+
+        if (action === 'touched') {
+          const report = findTouchedBusinessFlows(repoPath, options.base || 'HEAD');
+          if (options.json) {
+            process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+          } else if (report.touchedFlows.length === 0) {
+            console.log(
+              `ℹ️ 相对 ${report.baseRef} 的 ${report.changedFiles.length} 个变更文件未触及已声明的业务流程。`,
+            );
+          } else {
+            console.log(
+              `\n━━━━ Touched Business Flows (base: ${report.baseRef}, ${report.touchedFlows.length} flows) ━━━━\n`,
+            );
+            for (const item of report.touchedFlows) {
+              console.log(
+                `• ${item.flow.title} (${item.flow.id}) — 触及文件: ${item.matchedFiles.join(', ')}`,
+              );
+            }
+            console.log('');
+          }
+          return;
+        }
+
+        const flows = loadBusinessFlows(repoPath);
+        if (options.json) {
+          process.stdout.write(`${JSON.stringify(flows, null, 2)}\n`);
+        } else if (flows.length === 0) {
+          console.log('暂无业务流程。可在仓库根目录创建 .ace/flows/<name>.json 进行声明。');
+        } else {
+          console.log(`\n━━━━ Business Flows [${flows.length} flows] ━━━━\n`);
+          for (const flow of flows) {
+            console.log(
+              `• ${flow.title} (${flow.id}) — ${flow.steps.length} steps [${flow.sourceFile}]`,
+            );
+          }
+          console.log('');
+        }
+      } catch (err) {
+        const error = err as { message?: string; stack?: string };
+        logger.error({ err, stack: error.stack }, `Flows 命令失败: ${error.message}`);
+        process.exit(1);
+      }
+    },
+  );
+
+cli
+  .command('watch [path]', '实时监听代码变更并自动增量更新索引（fs.watch + 防抖合并）')
+  .option('--debounce <ms>', '防抖窗口毫秒数（默认 500）', { default: 500 })
+  .action(async (targetPath = '.', options: { debounce?: number } = {}) => {
+    const rootPath = path.resolve(targetPath);
+    const debounceMs = Math.max(50, Number(options.debounce) || 500);
+    const { FileWatcher } = await import('./watcher/index.js');
+
+    const watcher = new FileWatcher(rootPath, {
+      debounceMs,
+      onSyncComplete: (event) => {
+        const summary = event.stats
+          ? `added=${event.stats.added}, modified=${event.stats.modified}, deleted=${event.stats.deleted}`
+          : 'synced';
+        logger.info(
+          `⚡ 增量索引完成 (${event.elapsedMs}ms, ${event.changedPaths.length} files changed: ${summary})`,
+        );
+      },
+      onError: (err) => {
+        logger.error({ err }, `监听同步异常: ${err.message}`);
+      },
+    });
+
+    const shutdown = () => {
+      logger.info('正在停止 FileWatcher...');
+      watcher.stop();
+      process.exit(0);
+    };
+
+    process.on('SIGINT', shutdown);
+    process.on('SIGTERM', shutdown);
+
+    try {
+      watcher.start();
+      logger.info(`👀 正在监听代码变更: ${rootPath} (debounce=${debounceMs}ms, Ctrl+C 退出)`);
+    } catch (err) {
+      const error = err as { message?: string; stack?: string };
+      logger.error({ err, stack: error.stack }, `启动监听失败: ${error.message}`);
+      process.exit(1);
+    }
+  });
 
 cli.help();
 cli.parse();

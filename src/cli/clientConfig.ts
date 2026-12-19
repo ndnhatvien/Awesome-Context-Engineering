@@ -11,7 +11,14 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const PRIMARY_MCP_CLIENTS = ['claude-code', 'codex', 'cursor', 'windsurf'] as const;
-export const SUPPORTED_MCP_CLIENTS = [...PRIMARY_MCP_CLIENTS, 'claude-desktop'] as const;
+export const SUPPORTED_MCP_CLIENTS = [
+  ...PRIMARY_MCP_CLIENTS,
+  'claude-desktop',
+  'vscode',
+  'cline',
+  'zed',
+  'opencode',
+] as const;
 
 export type McpClientId = (typeof SUPPORTED_MCP_CLIENTS)[number];
 export type McpDeploymentMode = 'local' | 'cloud';
@@ -82,6 +89,14 @@ function resolveDefaultClientConfigPath(params: {
         'Claude',
         'claude_desktop_config.json',
       );
+    case 'vscode':
+      return path.join(projectDir, '.vscode', 'mcp.json');
+    case 'cline':
+      return path.join(projectDir, '.cline', 'cline_mcp_settings.json');
+    case 'zed':
+      return path.join(projectDir, '.zed', 'settings.json');
+    case 'opencode':
+      return path.join(projectDir, 'opencode.json');
   }
 }
 
@@ -246,6 +261,78 @@ export function generateClientMcpConfig(options: ClientConfigOptions): Generated
       serverKey,
       defaultConfigPath,
       content: `${JSON.stringify({ mcpServers: { [serverKey]: serverEntry } }, null, 2)}\n`,
+    };
+  }
+
+  if (options.client === 'vscode') {
+    const serverEntry =
+      mode === 'local'
+        ? { type: 'stdio', command: stdio.command, args: stdio.args }
+        : { type: 'http', url: serverUrl, headers };
+
+    return {
+      client: 'vscode',
+      displayName: 'VS Code / Copilot',
+      mode,
+      platform,
+      format: 'json',
+      serverKey,
+      defaultConfigPath,
+      content: `${JSON.stringify({ servers: { [serverKey]: serverEntry } }, null, 2)}\n`,
+    };
+  }
+
+  if (options.client === 'cline') {
+    const serverEntry =
+      mode === 'local'
+        ? { command: stdio.command, args: stdio.args, disabled: false }
+        : { url: serverUrl, headers, disabled: false };
+
+    return {
+      client: 'cline',
+      displayName: 'Cline',
+      mode,
+      platform,
+      format: 'json',
+      serverKey,
+      defaultConfigPath,
+      content: `${JSON.stringify({ mcpServers: { [serverKey]: serverEntry } }, null, 2)}\n`,
+    };
+  }
+
+  if (options.client === 'zed') {
+    const serverEntry =
+      mode === 'local'
+        ? { source: 'custom', command: stdio.command, args: stdio.args }
+        : { source: 'custom', url: serverUrl, headers };
+
+    return {
+      client: 'zed',
+      displayName: 'Zed',
+      mode,
+      platform,
+      format: 'json',
+      serverKey,
+      defaultConfigPath,
+      content: `${JSON.stringify({ context_servers: { [serverKey]: serverEntry } }, null, 2)}\n`,
+    };
+  }
+
+  if (options.client === 'opencode') {
+    const serverEntry =
+      mode === 'local'
+        ? { type: 'local', command: [stdio.command, ...stdio.args], enabled: true }
+        : { type: 'remote', url: serverUrl, headers, enabled: true };
+
+    return {
+      client: 'opencode',
+      displayName: 'OpenCode',
+      mode,
+      platform,
+      format: 'json',
+      serverKey,
+      defaultConfigPath,
+      content: `${JSON.stringify({ mcp: { [serverKey]: serverEntry } }, null, 2)}\n`,
     };
   }
 
@@ -463,19 +550,19 @@ export function mergeClientMcpConfigFile(
     }
   }
 
-  const generatedObj = JSON.parse(generated.content) as {
-    mcpServers: Record<string, unknown>;
-  };
+  const generatedObj = JSON.parse(generated.content) as Record<string, Record<string, unknown>>;
+  const containerKey = Object.keys(generatedObj)[0] ?? 'mcpServers';
+  const generatedServers = generatedObj[containerKey] ?? {};
+
+  const existingContainer = rootObj[containerKey];
   const existingServers =
-    rootObj.mcpServers &&
-    typeof rootObj.mcpServers === 'object' &&
-    !Array.isArray(rootObj.mcpServers)
-      ? (rootObj.mcpServers as Record<string, unknown>)
+    existingContainer && typeof existingContainer === 'object' && !Array.isArray(existingContainer)
+      ? (existingContainer as Record<string, unknown>)
       : {};
 
-  rootObj.mcpServers = {
+  rootObj[containerKey] = {
     ...existingServers,
-    ...generatedObj.mcpServers,
+    ...generatedServers,
   };
 
   const mergedContent = `${JSON.stringify(rootObj, null, 2)}\n`;

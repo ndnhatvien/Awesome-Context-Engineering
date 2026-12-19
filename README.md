@@ -188,6 +188,12 @@ Lưu trữ và đồng bộ hóa tri thức giữa các phiên làm việc của
 - **Self-Hosted GPU**: Hỗ trợ `scripts/local-server/mlx_embedding_server.py` & `mlx_rerank_server.py` (Apple Silicon) hoặc `llama-server`, miễn API key với loopback URL, hỗ trợ `EMBEDDINGS_RATE_PROFILE=local` và `EMBEDDINGS_QUERY_PREFIX=auto`.
 - **Built-in CPU ONNX**: Hỗ trợ offline fallback qua `EMBEDDINGS_PROVIDER=local` (`qwen3-embedding-0.6b`, `embeddinggemma-300m`, `jina-embeddings-v2-base-code`).
 
+### 🧭 12. Domain Terms Gate, Verified Business Flows, Guard Hooks & Live Watcher **[NEW]**
+- **Domain Terms Gate (`.ace/terms.json`)**: Map thuật ngữ nghiệp vụ (hỗ trợ tiếng Việt không dấu/có dấu) sang symbol/file chính xác và tự động inject vào truy vấn `codebase-retrieval`; kiểm tra drift trong CI bằng `ace terms check`.
+- **Verified Business Flows (`.ace/flows/*.json`)**: Khai báo luồng nghiệp vụ đầu-cuối (kèm guardrail `note`) quản lý trong Git, tự động hiển thị trước code snippets khi truy vấn trúng, hỗ trợ `ace flows check` và `ace flows touched --base origin/main`.
+- **Project-Local Agent Guard Hooks**: `ace memory setup-hooks . --guards` cài 2 hook `PreToolUse` cục bộ (`large-read-guard.mjs`, `search-method-guard.mjs`) ngăn agent đọc file >250 dòng hoặc quét `rg`/`grep` toàn repo.
+- **Live Incremental Watcher (`ace watch`) & ACE1 Compact Wire**: Theo dõi thay đổi file theo thời gian thực (`fs.watch` + debounce) và hỗ trợ định dạng `ACE1` nhỏ gọn, round-trippable; mở rộng `ace mcp-config` cho 9 clients (`claude-code`, `codex`, `cursor`, `windsurf`, `claude-desktop`, `vscode`, `cline`, `zed`, `opencode`).
+
 ---
 
 ## 🛠️ Lệnh CLI
@@ -200,7 +206,11 @@ Lưu trữ và đồng bộ hóa tri thức giữa các phiên làm việc của
 | `ace model` | Quản lý built-in CPU ONNX models (`list`, `install`, `use`, `remove`) |
 | `ace mcp` | Khởi động MCP Server (stdio mode) cho IDE clients |
 | `ace mcp-http` | Khởi động MCP HTTP Server (default port 3000) |
-| `ace mcp-config [client]` | Sinh hoặc merge cấu hình MCP cho `claude-code`, `codex`, `cursor`, `windsurf` (`--mode local\|cloud --write`) |
+| `ace mcp-config [client]` | Sinh hoặc merge cấu hình MCP cho `claude-code`, `codex`, `cursor`, `windsurf`, `claude-desktop`, `vscode`, `cline`, `zed`, `opencode` (`--mode local\|cloud --write`) |
+| `ace terms [list\|check]` | Liệt kê hoặc kiểm tra drift cho bảng thuật ngữ `.ace/terms.json` |
+| `ace flows [list\|check\|touched]` | Liệt kê, kiểm tra drift hoặc xem luồng nghiệp vụ bị ảnh hưởng theo `git diff` |
+| `ace watch [path]` | Theo dõi thay đổi file và tự động incremental index (`--debounce 500`) |
+| `ace memory setup-hooks [path]` | Cài đặt Claude Code lifecycle hooks (`--pre-compact`, `--guards`) |
 | `ace doctor [path]` | Kiểm tra tính nhất quán index, dùng `--repair` để tự động sửa |
 | `ace feedback [path]` | Phân tích implicit feedback (`--days 7 --top 10`) |
 | `ace tune <dataset>` | Offline auto-tuning (`--target mrr --k 1,3,5`) |

@@ -587,10 +587,32 @@ export async function handleCodebaseRetrieval(
     await ensureIndexed(normalizedRepoPath, projectId, onProgress);
   }
 
-  // 3. 查询分通道
+  // 3. Domain Terms Gate (.ace/terms.json) + 查询分通道
+  let effectiveTechnicalTerms = technical_terms;
+  if (retrievalTarget.shouldEnsureLocalIndex) {
+    try {
+      const { matchDomainTerms } = await import('../../domain/terms.js');
+      const termMatch = matchDomainTerms(normalizedRepoPath, information_request);
+      if (termMatch.injectedSymbols.length > 0) {
+        effectiveTechnicalTerms = Array.from(
+          new Set([...(technical_terms ?? []), ...termMatch.injectedSymbols]),
+        );
+        logger.debug(
+          {
+            matchedPhrases: termMatch.matchedTerms.map((t) => t.phrase),
+            injectedSymbols: termMatch.injectedSymbols,
+          },
+          'Domain Terms Gate 命中并注入符号',
+        );
+      }
+    } catch (err) {
+      logger.debug({ error: (err as Error).message }, 'Domain Terms Gate 解析跳过 (non-fatal)');
+    }
+  }
+
   const channels = buildQueryChannels({
     informationRequest: information_request,
-    technicalTerms: technical_terms,
+    technicalTerms: effectiveTechnicalTerms,
   });
 
   logger.debug(
@@ -732,6 +754,35 @@ export async function handleCodebaseRetrieval(
       excludeLanguages: exclude_languages,
       sourceCodeOnly: source_code_only,
     });
+
+    // 8.5 匹配并前置注入 Verified Business Flows (.ace/flows/*.json) 护栏摘要
+    if (retrievalTarget.shouldEnsureLocalIndex) {
+      try {
+        const { formatBusinessFlowsForContext, matchBusinessFlows } = await import(
+          '../../domain/flows.js'
+        );
+        const retrievedFiles = Array.from(
+          new Set([
+            ...contextPack.files.map((f) => f.filePath),
+            ...contextPack.seeds.map((s) => s.filePath),
+          ]),
+        );
+        const matchedFlows = matchBusinessFlows(
+          normalizedRepoPath,
+          information_request,
+          retrievedFiles,
+        );
+        if (matchedFlows.length > 0 && response.content.length > 0) {
+          const flowsBlock = formatBusinessFlowsForContext(matchedFlows);
+          response.content[0].text = `${flowsBlock}\n\n---\n\n${response.content[0].text}`;
+        }
+      } catch (err) {
+        logger.debug(
+          { error: (err as Error).message },
+          'Failed to attach Business Flows guardrails (non-fatal)',
+        );
+      }
+    }
 
     // 9. 检索并织入关联 Agent Memory（避免 AI 重复犯错）
     try {
