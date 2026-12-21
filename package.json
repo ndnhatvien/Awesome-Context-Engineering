@@ -51,7 +51,7 @@
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",
     "@lancedb/lancedb": "^0.42.1",
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "better-sqlite3": "^13.2.0",
     "cac": "^7.1.1",
     "chardet": "^2.1.1",
@@ -60,7 +60,7 @@
     "express-session": "^1.19.0",
     "fdir": "^6.5.0",
     "iconv-lite": "^0.7.3",
-    "ignore": "^7.0.17",
+    "ignore": "^7.0.18",
     "onnxruntime-node": "1.31.1",
     "p-limit": "^7.2.0",
     "passport": "^0.7.0",
