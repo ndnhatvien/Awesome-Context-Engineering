@@ -24,7 +24,7 @@
   },
   "dependencies": {
     "tree-sitter": "^0.25.1",
-    "tree-sitter-c-sharp": "^0.24.0"
+    "tree-sitter-c-sharp": "^0.25.0"
   },
   "files": [
     "dist/**/*.js",
